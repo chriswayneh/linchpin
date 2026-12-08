@@ -89,6 +89,8 @@ Run details
   unknown_okta_statuses: 0
   mfa_unknown:     0
   never_signed_in: 0
+  privilege_unknown: 0
+  privilege_unknown_disabled: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -119,6 +121,8 @@ Run details
   unknown_okta_statuses: 0
   mfa_unknown:     0
   never_signed_in: 0
+  privilege_unknown: 0
+  privilege_unknown_disabled: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -228,6 +232,110 @@ whatever the file order; its evidence lists every disabled value, deduplicated a
 example `"okta.status": ["DEPROVISIONED", "SUSPENDED"]`). Findings are labeled with the
 identifier the source correlates on (Entra `mail`/`userPrincipalName`, Okta `email`/`login`).
 
+#### Entra exports from Microsoft Graph
+
+`entra.json` can be the simple array linchpin always accepted, or the output of Microsoft
+Graph saved to files. linchpin only reads files you already exported: it makes no network
+calls and never follows `@odata.nextLink`. Save each response exactly as Graph returned it,
+the whole `{"value": [...]}` envelope, not just the array. Put these files in `--data DIR`:
+
+| File | Graph request it holds |
+| --- | --- |
+| `entra.json` | `GET /users?$select=id,userPrincipalName,mail,accountEnabled,signInActivity` |
+| `entra-users-<name>.json` | more pages of the same request (`<name>`: letters, digits `._-`) |
+| `entra-mfa.json` | `GET /reports/authenticationMethods/userRegistrationDetails` |
+| `entra-mfa-<name>.json` | more pages of the report |
+
+Pages are read in this order: `entra.json`, then `entra-users-*.json` in natural order (digit
+runs compared by value, so `-2` comes before `-10`; same for the report). One page is enough
+when there is no `@odata.nextLink`. The shape is detected from
+the content: a row of the other shape, a simple-format field (`mfaRegistered`, `isPrivileged`,
+`lastSignInDateTime`) in a Graph row, a Graph field (`signInActivity`, `isMfaRegistered`) in a
+simple array, a simple array combined with other Entra files, an unexpected top-level key, a
+non-string value, an invalid timestamp, a control character, more than 100 Entra files, or Entra
+files over the 200 MB read limit together are load errors (exit 2). A file
+name that starts `entra-users-` or `entra-mfa-` but is not of the form above is also an error.
+Users and report rows are joined case-insensitively on `id`; only when the user or the row has
+no `id` does `userPrincipalName` decide. Two different ids are never joined.
+
+| Internal field | Taken from |
+| --- | --- |
+| `userPrincipalName`, `mail` | users: `userPrincipalName`, `mail` (match key: `mail`, else UPN) |
+| `accountEnabled` | users: `accountEnabled` |
+| `lastSignInDateTime` | users: `signInActivity`, see below; `null` means never signed in |
+| `mfaRegistered` | report: `isMfaRegistered` (missing from the report: unknown) |
+| `isPrivileged` | report: `isAdmin` (missing from the report: unknown) |
+
+- **What sets privileged:** only the report's `isAdmin`, which Microsoft documents as "the user
+  has an admin role in the tenant". There is no separate privileged flag in Graph. Any
+  admin role counts, so ID004 may cover more accounts than you consider privileged.
+- **Last sign-in:** if `lastSuccessfulSignInDateTime` is present it is used, because it is the
+  last successful sign-in, interactive or not, and `lastSignInDateTime` and
+  `lastNonInteractiveSignInDateTime` also record failed attempts, which do not show an account
+  is in use. `null` there means no recorded successful sign-in. Microsoft added the field on
+  1 December 2023 and did not backfill it, so a user whose last sign-in is older shows as never
+  signed in. If the field is absent (older exports), the later of the other two is used.
+  `signInActivity` needs Entra ID P1 or P2 and the `AuditLog.Read.All` permission.
+- **MFA:** `isMfaRegistered` is used, not `isMfaCapable` (which also depends on policy). A user
+  missing from the report has unknown MFA and unknown privilege, so ID004 cannot evaluate it:
+  linchpin prints a stderr warning with the count. Microsoft documents that the report does
+  not cover disabled users. If several report rows match one user, the conservative value is
+  kept: any `false` MFA, any `true` admin.
+- **Report rows with no user** are kept as Entra records with no sign-in data (so ID003 reports
+  them as never signed in) and a warning is printed. Such a row still counts as an Entra
+  identity, so it suppresses ID001 (orphaned app account) for that email. Without
+  `entra-mfa.json`, or when no user has `signInActivity`, or when a page chain is not complete
+  (see below), a warning says so. These warnings go to stderr for `identity` only and are not
+  part of the run details.
+- **Page chains:** each chain (the users export, the MFA registration report) is checked in two
+  ways, and either problem marks the run `incomplete`, adds
+  `entra users (paging incomplete: <why>)` and/or `entra mfa report (paging incomplete: <why>)`
+  to `incomplete_reasons`, and makes `identity` print a stderr warning.
+  - Order-independent: the chain must have exactly one page without an `@odata.nextLink`. If
+    every page has an `@odata.nextLink`, later pages were not saved. If more than one page has
+    none, pages of two chains or a duplicated last page are mixed.
+  - Order-aware: walk the pages in read order (`entra.json` first, then the extra pages in
+    natural order). If exactly one page has no `@odata.nextLink` but a later page in that order
+    still has one, the reason is `page after terminal page has @odata.nextLink`.
+  A missing middle page cannot be detected when the last page is present and follows it in
+  read order, because the saved pages still have exactly one page without a next link.
+- **Page file names:** extra pages are ordered naturally, so `entra-users-2.json` comes before
+  `entra-users-10.json` and plain numbers need no zero padding. Zero-padded names
+  (`entra-users-01.json`) also work.
+- **Unknown privilege:** an Entra account whose `isPrivileged` is missing or null cannot be
+  evaluated by ID004 (ID004 needs `isPrivileged: true`). This happens for every user when no
+  MFA registration report is supplied, for a user missing from a supplied report, and for a
+  report row whose `isAdmin` is null (also when duplicate rows merge null with `false`). There
+  are no per-account findings for this. Instead the run details list the enabled accounts
+  (`accountEnabled` true or null) in `privilege_unknown` (count and identifiers: the
+  `userPrincipalName`, followed by ` (mail)` only when `mail` differs from it ignoring case),
+  and the run is marked `incomplete`:
+  `entra mfa report missing (ID004 not evaluated)` when no report was supplied but Graph-shaped
+  users were, or `entra mfa report: N enabled user(s) missing (ID004 not evaluated)` when
+  enabled users are missing from a supplied report or have unknown privilege there. Disabled
+  accounts (`accountEnabled: false`) with unknown privilege are expected, because Microsoft's
+  report does not cover disabled users; they are only counted in
+  `privilege_unknown_disabled`. The simple `entra.json` array carries `isPrivileged` itself, so
+  it is affected only where that field is missing or null; its reason is
+  `entra isPrivileged missing or null: N enabled user(s) (ID004 not evaluated)`.
+- **File names that differ only in case:** a file in `--data DIR` whose name matches an export
+  file name (`entra.json`, `okta.json`, `crowd.json`, `bitbucket.json`, `entra-users-*.json`,
+  `entra-mfa*.json`) except for letter case is not read. linchpin prints a stderr warning
+  naming it, so it is not ignored silently.
+- **Long values in errors:** when a load error repeats a value from an export (a key, a
+  timestamp, a file name), the value is shown with `repr()` escaping and cut to 64 characters
+  with `...`; if the value is a quoted string, the closing quote is kept after the `...`
+  (`'abc...'`).
+- **Guests:** a B2B guest `userPrincipalName` such as
+  `henry_partner.example.com#EXT#@tenant.onmicrosoft.com` is kept as it is; the real address is
+  in `mail`, which is what correlation uses.
+- **Timestamps:** Graph may return seven fractional digits; they are cut to microseconds.
+
+References (Microsoft Learn, `learn.microsoft.com/en-us/graph/`): `api/resources/user`,
+`api/resources/signinactivity`, `api/resources/userregistrationdetails`,
+`api/authenticationmethodsroot-list-userregistrationdetails` and `paging`.
+The fictional example in `tests/fixtures/entra_graph/` shows every file.
+
 #### Output formats
 
 `table` (default), `json`, `csv`, and `markdown`: a report with summary counts by severity and
@@ -241,7 +349,16 @@ by rule, then a findings table. Every format starts with a **Run details** block
   with `--data`.
 - `incomplete` and `missing_sources`: `incomplete` is `yes`/`true` when an expected export file
   (`entra.json`, `okta.json`, `crowd.json`, `bitbucket.json`) was missing from `--data DIR`.
-  `missing_sources` lists the missing providers. `--demo` is always complete.
+  `missing_sources` lists the missing providers. It is also `yes`/`true` when
+  `incomplete_reasons` is not empty. `--demo` is always complete.
+- `incomplete_reasons`: other reasons the run is incomplete, besides missing export files:
+  a page chain that is not complete (`entra users (paging incomplete: <why>)`,
+  `entra mfa report (paging incomplete: <why>)`, see above), and unknown privilege
+  (`entra mfa report missing (ID004 not evaluated)`,
+  `entra mfa report: N enabled user(s) missing (ID004 not evaluated)`,
+  `entra isPrivileged missing or null: N enabled user(s) (ID004 not evaluated)`). JSON lists
+  them as an array, empty when there are none. CSV and Markdown join them with `; `, or show
+  `(none)`. The table shows them inside its `incomplete` line, like `missing_sources`.
 - `sources`: each source that was read, with its provider, file name (not a path) and SHA-256.
   With `--data`, the hash is of the exact file bytes. With `--demo`, no files are read, so the
   hash is of the generated source's canonical JSON (sorted keys, compact separators), labeled
@@ -259,6 +376,16 @@ by rule, then a findings table. Every format starts with a **Run details** block
   `Privileged account: MFA status unknown`.
 - `never_signed_in`: the number of Entra, Okta and Crowd records that ID003 evaluates whose
   last sign-in is never signed in (see [Never signed in vs stale](#rules)).
+- `privilege_unknown`: the enabled Entra accounts (`accountEnabled` true or null) whose
+  `isPrivileged` is missing or null, so ID004 cannot evaluate them. JSON shows an object with
+  `count` (records) and `values` (the sorted distinct identifiers: the `userPrincipalName`,
+  followed by ` (mail)` only when `mail` differs from it ignoring case), capped and
+  `ascii()`-escaped like `unknown_okta_statuses`: at most 20
+  values of at most 64 characters, then `(+K more)`. The table, CSV and Markdown run details
+  show `0`, or `N: ` followed by those values, through the same CSV and Markdown escaping.
+- `privilege_unknown_disabled`: the number of disabled Entra accounts (`accountEnabled: false`)
+  whose `isPrivileged` is missing or null. Info only; they are not listed and do not make the
+  run incomplete.
 
 Placement per format: table output prints a `Run details` block before the findings table;
 Markdown has a `## Run details` section before `## Summary`; CSV starts with `#` comment lines
@@ -371,8 +498,9 @@ The evidence also holds the raw privilege flag and MFA field, for example
 `{"entra.isPrivileged": true, "entra.mfaRegistered": null, "mfa": "unknown"}`. ID004 does not
 skip disabled privileged or admin accounts, for explicit `false` or for unknown MFA. A
 non-privileged account with unknown MFA gives no finding. A missing or null privilege flag
-(Entra `isPrivileged`, Okta `isAdmin`) counts as not privileged, is not reported, and so is not
-covered by the fail-closed MFA rule. The run details field `mfa_unknown`
+(Entra `isPrivileged`, Okta `isAdmin`) still raises no finding. Enabled Entra accounts with a
+missing or null `isPrivileged` are listed in `privilege_unknown`, and the run is marked
+incomplete. The run details field `mfa_unknown`
 counts the privileged or admin records with unknown MFA. No new rule id is added (ID006 is
 planned for the dormant privileged rule). Before v0.3, a missing or null MFA field was falsy
 and fired critical ID004 with the reason `Privileged account without MFA`.
@@ -413,7 +541,7 @@ flowchart LR
     files[("Export files<br/>entra, okta, crowd,<br/>bitbucket .json")] --> loader
     cli -->|"--data DIR"| loader
     cli -->|"--demo"| demo
-    loader["loader.py<br/>regular file, 200 MB cap, UTF-8 JSON,<br/>type + control-char checks"]
+    loader["loader.py<br/>file, 200 MB cap,<br/>JSON, Entra Graph,<br/>type, control checks"]
     demo["demo.py<br/>seeded fake exports"]
     loader --> data(("exports dict"))
     demo --> data
@@ -430,8 +558,10 @@ flowchart LR
 
 | Module | Role | Imports (linchpin modules) |
 |---|---|---|
-| `cli.py` | Arguments, `--now` checks, runs commands, exit codes | the other six |
-| `loader.py` | Reads and validates `--data` exports | `models` |
+| `cli.py` | Arguments, `--now` checks, runs commands, exit codes | the other modules |
+| `loader.py` | Reads and validates `--data` exports | `entra`, `errors`, `models` |
+| `entra.py` | Parses and joins Microsoft Graph Entra exports (files only) | `errors`, `models` |
+| `errors.py` | `LoadError`, the exception for a bad or missing export | (none) |
 | `demo.py` | Generates deterministic fake exports | (none) |
 | `models.py` | `Finding`, timestamp and email normalization, control-character helpers | (none) |
 | `rules.py` | The seven detection rules | `models` |
@@ -467,7 +597,8 @@ See [SECURITY.md](SECURITY.md) for supported versions and how to report a vulner
   categories.
 - **Bounded reads:** each export must be a regular file (`is_file()`), so directories and
   devices such as a symlink to `/dev/zero` are refused. At most 200 MB + 1 byte is read, so
-  the cap does not trust `st_size`.
+  the cap does not trust `st_size`. The Entra Graph files share one 200 MB cap, at most 100
+  files, and each is hashed into the run details.
 - **CSV formula guard:** cells whose first non-whitespace character is `=`, `+`, `-` or `@` are
   prefixed with `'`.
 - **Read-only:** no network calls and no writes; output goes to stdout only.

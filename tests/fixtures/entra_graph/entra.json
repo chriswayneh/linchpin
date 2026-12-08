@@ -1,0 +1,104 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#users(id,userPrincipalName,mail,accountEnabled,userType,signInActivity)",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/users?$select=id,userPrincipalName,mail,accountEnabled,userType,signInActivity&$top=7&$skiptoken=FICTIONAL-PAGE-2",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "userPrincipalName": "Alice.Admin@example.com",
+      "mail": "alice.admin@example.com",
+      "accountEnabled": true,
+      "userType": "Member",
+      "signInActivity": {
+        "lastSignInDateTime": "2026-11-27T09:00:00Z",
+        "lastSignInRequestId": "00000000-0000-4000-8000-0000000000a1",
+        "lastNonInteractiveSignInDateTime": "2026-11-28T09:30:00Z",
+        "lastNonInteractiveSignInRequestId": "00000000-0000-4000-8000-0000000000a2",
+        "lastSuccessfulSignInDateTime": "2026-11-28T09:00:00Z",
+        "lastSuccessfulSignInRequestId": "00000000-0000-4000-8000-0000000000a3"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "userPrincipalName": "bob.admin@example.com",
+      "mail": "bob.admin@example.com",
+      "accountEnabled": true,
+      "userType": "Member",
+      "signInActivity": {
+        "lastSignInDateTime": "2026-11-20T08:00:00Z",
+        "lastSignInRequestId": "00000000-0000-4000-8000-0000000000a1",
+        "lastNonInteractiveSignInDateTime": "2026-11-20T08:10:00Z",
+        "lastNonInteractiveSignInRequestId": "00000000-0000-4000-8000-0000000000a2",
+        "lastSuccessfulSignInDateTime": "2026-11-20T08:00:00Z",
+        "lastSuccessfulSignInRequestId": "00000000-0000-4000-8000-0000000000a3"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "userPrincipalName": "carol.nomfa@example.com",
+      "mail": "carol.nomfa@example.com",
+      "accountEnabled": true,
+      "userType": "Member",
+      "signInActivity": {
+        "lastSignInDateTime": "2026-11-29T07:00:00Z",
+        "lastSignInRequestId": "00000000-0000-4000-8000-0000000000a1",
+        "lastNonInteractiveSignInDateTime": null,
+        "lastNonInteractiveSignInRequestId": "00000000-0000-4000-8000-0000000000a2",
+        "lastSuccessfulSignInDateTime": "2026-11-29T07:00:00Z",
+        "lastSuccessfulSignInRequestId": "00000000-0000-4000-8000-0000000000a3"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "userPrincipalName": "dave.stale@example.com",
+      "mail": "dave.stale@example.com",
+      "accountEnabled": true,
+      "userType": "Member",
+      "signInActivity": {
+        "lastSignInDateTime": "2026-11-29T23:00:00Z",
+        "lastSignInRequestId": "00000000-0000-4000-8000-0000000000a1",
+        "lastNonInteractiveSignInDateTime": "2026-11-30T01:00:00Z",
+        "lastNonInteractiveSignInRequestId": "00000000-0000-4000-8000-0000000000a2",
+        "lastSuccessfulSignInDateTime": "2026-06-01T08:30:00Z",
+        "lastSuccessfulSignInRequestId": "00000000-0000-4000-8000-0000000000a3"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "userPrincipalName": "erin.never@example.com",
+      "mail": "erin.never@example.com",
+      "accountEnabled": true,
+      "userType": "Member",
+      "signInActivity": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "userPrincipalName": "frank.disabled@example.com",
+      "mail": "frank.disabled@example.com",
+      "accountEnabled": false,
+      "userType": "Member",
+      "signInActivity": {
+        "lastSignInDateTime": "2026-03-01T08:00:00Z",
+        "lastSignInRequestId": "00000000-0000-4000-8000-0000000000a1",
+        "lastNonInteractiveSignInDateTime": null,
+        "lastNonInteractiveSignInRequestId": "00000000-0000-4000-8000-0000000000a2",
+        "lastSuccessfulSignInDateTime": "2026-03-01T08:00:00Z",
+        "lastSuccessfulSignInRequestId": "00000000-0000-4000-8000-0000000000a3"
+      }
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "userPrincipalName": "grace.dup@example.com",
+      "mail": "grace.dup@example.com",
+      "accountEnabled": true,
+      "userType": "Member",
+      "signInActivity": {
+        "lastSignInDateTime": "2026-11-25T12:00:00Z",
+        "lastSignInRequestId": "00000000-0000-4000-8000-0000000000a1",
+        "lastNonInteractiveSignInDateTime": "2026-11-25T12:05:00Z",
+        "lastNonInteractiveSignInRequestId": "00000000-0000-4000-8000-0000000000a2",
+        "lastSuccessfulSignInDateTime": "2026-11-25T12:00:00Z",
+        "lastSuccessfulSignInRequestId": "00000000-0000-4000-8000-0000000000a3"
+      }
+    }
+  ]
+}

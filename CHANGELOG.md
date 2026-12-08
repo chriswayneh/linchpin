@@ -20,6 +20,62 @@ All notable changes to this project are documented here. Format follows
   `-` or `@`, it is prefixed with `'` (formula guard).
 
 ### Added
+- Paging, order-aware check (Red Team L1): besides the order-independent rule (exactly one
+  page without an `@odata.nextLink` per chain), the pages are walked in read order
+  (`entra.json` first, then the extra pages). If exactly one page has no `@odata.nextLink` but
+  a later page still has one, the reason
+  `entra users (paging incomplete: page after terminal page has @odata.nextLink)` is added
+  (same wording for the MFA report chain), so `incomplete` is `true`. Extra pages are now
+  ordered naturally (digit runs compared by value), so `entra-users-2.json` comes before
+  `entra-users-10.json` and numbering from 1 to 10 gives no false positive.
+- `privilege_unknown` identifiers are now the `userPrincipalName`, followed by ` (mail)` only
+  when `mail` differs from it ignoring case. Capping and escaping are unchanged.
+- `short_repr` truncation keeps the closing quote after the `...` (`'abc...'`), still within
+  the 64-character cap.
+- Unknown privilege is visible: the additive run-details fields `privilege_unknown`
+  (`count` and `values`, capped at 20 values of 64 characters, `ascii()`-escaped, like
+  `unknown_okta_statuses`) and `privilege_unknown_disabled` (a count). `privilege_unknown`
+  lists the enabled Entra accounts (`accountEnabled` true or null) whose `isPrivileged` is
+  missing or null: all of them when no MFA registration report is supplied, users missing from
+  a supplied report, and rows with `isAdmin` null. No per-account findings are added. The run
+  is incomplete, with `entra mfa report missing (ID004 not evaluated)` or
+  `entra mfa report: N enabled user(s) missing (ID004 not evaluated)` in `incomplete_reasons`.
+  Disabled accounts with unknown privilege are only counted. The simple `entra.json` array is
+  affected only where its own `isPrivileged` is missing or null (reason
+  `entra isPrivileged missing or null: N enabled user(s) (ID004 not evaluated)`).
+- Page chains are checked regardless of file order: each chain needs exactly one page without
+  an `@odata.nextLink`. The paging reasons now say why:
+  `entra users (paging incomplete: every page has @odata.nextLink)` or
+  `entra users (paging incomplete: N pages have no @odata.nextLink)` (same for the report).
+  This replaces the last-page-in-read-order rule.
+- Load errors that repeat a value from an export cut it to 64 characters with `...`, keeping
+  `repr()` escaping.
+- A stderr warning names files in `--data DIR` whose names differ from an export file name
+  only in letter case, because they are not read.
+- Output schema stays 2; the new run-details fields are additive.
+- Unfinished Entra page chains mark the run incomplete: if the last page of the Graph users
+  export or of the MFA registration report (in read order) still has an `@odata.nextLink`,
+  `incomplete` is `true` and the new additive run-details list `incomplete_reasons` contains
+  `entra users (paging incomplete)` and/or `entra mfa report (paging incomplete)`. The list is
+  empty otherwise, and is in every format: JSON array, CSV `#` comment line and Markdown row,
+  and inside the table's `incomplete` line. The stderr warning for an unfinished chain is kept;
+  its wording now says "the last page has @odata.nextLink" instead of "every page has". The
+  "incomplete run: missing export file(s)" warning is still printed only when a file is
+  missing. Output schema stays 2.
+- Real Entra exports: `entra.json` may now be Microsoft Graph output saved to files, the
+  `GET /users` envelope (`entra.json` plus `entra-users-<name>.json` pages) and the
+  `reports/authenticationMethods/userRegistrationDetails` report (`entra-mfa.json` plus
+  `entra-mfa-<name>.json` pages). The simple array format keeps working. Detection is strict:
+  mixed or invalid shapes, unexpected keys, wrong types, bad timestamps, unsupported file names
+  and more than 100 Entra files are load errors (exit 2). No network calls are made and
+  `@odata.nextLink` is never followed. Users join report rows on `id`, else
+  `userPrincipalName`, case-insensitively. `isMfaRegistered` sets `mfaRegistered` and the
+  report's `isAdmin` sets `isPrivileged`. The last sign-in is
+  `signInActivity.lastSuccessfulSignInDateTime` when present, else the later of `lastSignInDateTime` and
+  `lastNonInteractiveSignInDateTime`; null is never signed in. A user missing from the report
+  has unknown MFA and privilege. `identity` prints stderr warnings for gaps (no report, users
+  missing from it, report rows with no user, no `signInActivity`, an unfinished page chain).
+  Every Entra file is listed in `sources` with its SHA-256. Output schema stays 2.
 - Run details in every output format: `schema_version` (2), `tool_version`, `run_time`,
   `incomplete`, `missing_sources`, and `sources` (provider, file name and SHA-256 for each
   source read). `run_time` is the reference time the rules used (`--now`, else the demo epoch,
@@ -69,8 +125,9 @@ All notable changes to this project are documented here. Format follows
   export that drops the MFA field cannot hide a critical finding. Explicit `false` keeps the
   reason `Privileged account without MFA`, and its evidence gains `"mfa": "false"`.
   Non-privileged accounts with unknown MFA give no finding. A missing or null privilege flag
-  (Entra `isPrivileged`, Okta `isAdmin`) counts as not privileged, is not reported, and so is
-  not covered by the fail-closed MFA rule. These unknown-MFA privileged and
+  (Entra `isPrivileged`, Okta `isAdmin`) still raises no finding. Enabled Entra accounts with
+  a missing or null `isPrivileged` are listed in `privilege_unknown`, and the run is marked
+  incomplete. These unknown-MFA privileged and
   admin records are also counted in the run details as `mfa_unknown`. No new rule id is added.
 - ID003 labels never signed in separately from stale, with the same rule id, medium severity
   and `--stale-days` threshold. A missing, null, empty or explicit-never last sign-in has the

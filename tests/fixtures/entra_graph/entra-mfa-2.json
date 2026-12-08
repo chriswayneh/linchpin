@@ -1,0 +1,63 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#reports/authenticationMethods/userRegistrationDetails",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000007",
+      "userPrincipalName": "henry_partner.example.com#EXT#@example.onmicrosoft.com",
+      "userDisplayName": "Henry Partner",
+      "isAdmin": false,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": false,
+      "isMfaCapable": false,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [],
+      "userPreferredMethodForSecondaryAuthentication": "",
+      "userType": "guest"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000009",
+      "userPrincipalName": "ivan.fraction@example.com",
+      "userDisplayName": "Ivan Fraction",
+      "isAdmin": false,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": true,
+      "isMfaCapable": true,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [
+        "microsoftAuthenticatorPush"
+      ],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [
+        "push"
+      ],
+      "userPreferredMethodForSecondaryAuthentication": "push",
+      "userType": "member"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000099",
+      "userPrincipalName": "zoe.reportonly@example.com",
+      "userDisplayName": "Zoe Reportonly",
+      "isAdmin": true,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": false,
+      "isMfaCapable": false,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [],
+      "userPreferredMethodForSecondaryAuthentication": "",
+      "userType": "member"
+    }
+  ]
+}
