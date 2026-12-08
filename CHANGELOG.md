@@ -22,17 +22,32 @@ All notable changes to this project are documented here. Format follows
 - Missing export files in `--data DIR`: one stderr warning
   (`linchpin: warning: incomplete run: missing export file(s): ...`) and `incomplete: true`
   with the missing providers. The exit code stays 0.
+- `unknown_okta_statuses` in the run details of every output format: the sorted distinct raw
+  Okta `status` values that are not one of Okta's eight documented statuses after normalizing,
+  shown safely with `ascii()`, plus a count (JSON: `{"count": N, "values": [...]}`; table, CSV
+  and Markdown: `0` or `N: ` plus the values). When there are any, one stderr warning per run
+  lists them. Output schema stays 2.
 
 ### Changed
 - Table and Markdown output show a run-details block first (see Added).
-- Okta statuses: ID002 now fires only for the disabled statuses `SUSPENDED` and
-  `DEPROVISIONED`. The live statuses `PASSWORD_EXPIRED`, `LOCKED_OUT` and `RECOVERY`, the
-  not-yet-active statuses `STAGED` and `PROVISIONED`, and unknown values no longer count as
-  disabled in Okta (v0.2.x: any non-null status other than `ACTIVE`). ID002 evidence lists only
-  disabled statuses. ID003 (stale login) now also checks `PASSWORD_EXPIRED`, `LOCKED_OUT`,
-  `RECOVERY` and unknown values; it still skips `STAGED`, `PROVISIONED`, `SUSPENDED` and
+- Okta statuses: ID002 now fires for the disabled statuses `SUSPENDED` and `DEPROVISIONED`,
+  and fails closed for unrecognized statuses (see below). The live statuses
+  `PASSWORD_EXPIRED`, `LOCKED_OUT` and `RECOVERY` and the not-yet-active statuses `STAGED` and
+  `PROVISIONED` no longer count as disabled in Okta (v0.2.x: any non-null status other than
+  `ACTIVE`). ID003 (stale login) now also checks `PASSWORD_EXPIRED`, `LOCKED_OUT`, `RECOVERY`,
+  unknown and unrecognized values; it still skips `STAGED`, `PROVISIONED`, `SUSPENDED` and
   `DEPROVISIONED`. Demo: `identity --demo` reports 11 findings (was 13); the two ID002 findings
   for the STAGED duplicate `hugo.adams` are gone, and ID005 still reports the duplicate.
+- Okta status matching normalizes each non-null status first: Unicode NFKC, surrounding
+  whitespace stripped, uppercased. So `suspended`, ` Suspended ` and the fullwidth form match
+  `SUSPENDED`. ID002 evidence lists known disabled statuses in normalized form.
+- Okta statuses, fail closed: a non-null status that is still not one of the eight documented
+  statuses after normalizing (for example `""`, `DELETED` or a Cyrillic lookalike of
+  `SUSPENDED`) is unrecognized. ID002 treats it as possibly disabled, so it fires if the app
+  account is active, as any non-null non-`ACTIVE` status did in v0.2.x. The finding's reason
+  says the status was unrecognized and shows it with `ascii()`; its evidence lists these raw
+  values under `okta.status_unrecognized`. A null or missing status is still unknown and never
+  fires ID002.
 
 ### Fixed
 - An export that is present but unreachable is no longer reported as missing with exit 0. A

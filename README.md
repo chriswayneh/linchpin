@@ -86,6 +86,7 @@ Run details
   tool_version:    0.2.1
   run_time:        2026-10-01T15:00:00Z
   incomplete:      no
+  unknown_okta_statuses: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -113,6 +114,7 @@ Run details
   tool_version:    0.2.1
   run_time:        2026-10-01T15:00:00Z
   incomplete:      no
+  unknown_okta_statuses: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -240,6 +242,10 @@ by rule, then a findings table. Every format starts with a **Run details** block
   With `--data`, the hash is of the exact file bytes. With `--demo`, no files are read, so the
   hash is of the generated source's canonical JSON (sorted keys, compact separators), labeled
   with the export file name that provider would use.
+- `unknown_okta_statuses`: the Okta `status` values that are not one of Okta's eight documented
+  statuses after normalizing (see [Okta statuses](#rules)). JSON shows an object with `count`
+  and `values`: the sorted distinct raw values, each shown safely with `ascii()`. The table,
+  CSV and Markdown run details show `0`, or `N: ` followed by those values.
 
 Placement per format: table output prints a `Run details` block before the findings table;
 Markdown has a `## Run details` section before `## Summary`; CSV starts with `#` comment lines
@@ -247,8 +253,8 @@ before the header row. To read the CSV findings, skip those lines: in pandas use
 `pandas.read_csv(path, comment='#')`; in Python's `csv` module filter out rows whose first
 field starts with `#`; in a spreadsheet, delete the rows that start with `#`. JSON is an object
 (output schema 2) with `schema_version`, `tool_version`, `run_time`, `incomplete`,
-`missing_sources`, `sources` and `findings`, where `findings` is the list that v0.2.x printed
-as the whole document.
+`missing_sources`, `sources`, `unknown_okta_statuses` and `findings`, where `findings` is the
+list that v0.2.x printed as the whole document.
 
 In Markdown output, control characters and Unicode line
 separators are removed, `&`, `<` and `>` become HTML entities, Markdown syntax characters
@@ -271,10 +277,14 @@ A null or missing Okta `status` or Entra `accountEnabled` is treated as unknown:
 ID002 as disabled, and the account is still checked by ID003. A null or missing Crowd `active`
 also keeps the account in ID003 (ID003 covers Entra, Okta and Crowd only).
 
-**Okta statuses.** Okta's eight documented user statuses are grouped as follows. Status values
-are matched exactly and are case-sensitive.
+**Okta statuses.** Okta's eight documented user statuses are grouped as follows. Before
+matching, every non-null status is normalized: Unicode NFKC normalization (so fullwidth
+letters become ASCII), surrounding whitespace stripped, and uppercased. So `suspended`,
+` Suspended ` and the fullwidth form all match `SUSPENDED`, and `staged` or ` Staged `
+match `STAGED`. NFKC does not turn lookalike letters from other scripts into Latin letters,
+so a Cyrillic lookalike of `SUSPENDED` does not match it.
 
-| Okta `status` | Group | ID002 (disabled in IdP, active in app) | ID003 (stale login) |
+| Okta `status`, normalized | Group | ID002 (disabled in IdP, active in app) | ID003 (stale login) |
 |---|---|---|---|
 | `ACTIVE` | Live | Counts as enabled: does not fire | Checked |
 | `PASSWORD_EXPIRED` | Live | Counts as enabled: does not fire | Checked |
@@ -284,7 +294,8 @@ are matched exactly and are case-sensitive.
 | `PROVISIONED` | Not yet active | Pending activation: does not fire | Skipped |
 | `SUSPENDED` | Disabled | Fires if the app account is active | Skipped |
 | `DEPROVISIONED` | Disabled | Fires if the app account is active | Skipped |
-| null, missing or any other value | Unknown | Does not fire | Checked |
+| null or missing | Unknown | Does not fire | Checked |
+| any other non-null value | Unrecognized | Fails closed: fires if app account is active | Checked |
 
 - **Live:** the account can sign in, or gets access back by being unlocked (`LOCKED_OUT`),
   finishing a password reset (`RECOVERY`) or changing an expired password (`PASSWORD_EXPIRED`).
@@ -295,6 +306,15 @@ are matched exactly and are case-sensitive.
   have signed in.
 - **Disabled:** `SUSPENDED` (an admin suspended it; the user can't sign in) and `DEPROVISIONED`
   (deactivated; app assignments removed and password deleted).
+- **Unrecognized:** a non-null value that is still not one of the eight statuses after
+  normalizing, for example `""`, `DELETED` or a Cyrillic lookalike of `SUSPENDED`. ID002 fails
+  closed and treats it as possibly disabled, so it fires if the app account is active. The
+  finding's reason says the Okta status was unrecognized and shows it safely with `ascii()`,
+  and its evidence lists these raw values under `okta.status_unrecognized`. ID003 still checks
+  the account. Every unrecognized raw value in the Okta export (correlated or not) is listed in
+  the run details as `unknown_okta_statuses`, and linchpin prints one warning on stderr per run
+  (`linchpin: warning: unrecognized Okta status value(s): ...`).
+- **Unknown (null or missing):** never fires ID002 and is not listed in `unknown_okta_statuses`.
 
 Off-hours means a weekend, or outside 07:00-20:00 UTC. SIG002 fires only when the leave date is
 within `[now - window, now]` and the activity is after the leave date and not after `now`.

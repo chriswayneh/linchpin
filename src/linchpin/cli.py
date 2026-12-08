@@ -12,7 +12,7 @@ from .demo import DEMO_NOW, generate
 from .loader import FILES, LoadError, load_dir_with_sources
 from .models import parse_ts
 from .output import RENDERERS
-from .rules import identity_findings, signal_findings
+from .rules import identity_findings, signal_findings, unknown_okta_statuses
 from .runinfo import RunInfo, SourceInfo, demo_sources
 
 
@@ -98,12 +98,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             mass_threshold=args.mass_threshold,
             leaver_window_days=args.leaver_window_days,
         )
-    run = RunInfo(run_time=now, sources=sources, missing_sources=missing)
+    run = RunInfo(
+        run_time=now,
+        sources=sources,
+        missing_sources=missing,
+        unknown_okta_statuses=unknown_okta_statuses(data),
+    )
     if run.incomplete:
         print(
             "linchpin: warning: incomplete run: missing export file(s): "
             + ", ".join(FILES[p] for p in run.missing_sources)
             + "; results for those sources are empty, not clean",
+            file=sys.stderr,
+        )
+    if run.unknown_okta_statuses:
+        print(
+            "linchpin: warning: unrecognized Okta status value(s): "
+            + ", ".join(ascii(v) for v in run.unknown_okta_statuses)
+            + "; not one of Okta's 8 documented statuses after normalizing (NFKC, strip, "
+            "uppercase); ID002 treats them as possibly disabled",
             file=sys.stderr,
         )
     print(RENDERERS[args.format](findings, run))

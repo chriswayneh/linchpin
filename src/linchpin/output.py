@@ -32,6 +32,7 @@ def _run_fields(run: RunInfo) -> list[tuple[str, str]]:
         ("run_time", run.run_time_iso()),
         ("incomplete", "yes" if run.incomplete else "no"),
         ("missing_sources", ", ".join(run.missing_sources) or "(none)"),
+        ("unknown_okta_statuses", run.unknown_okta_statuses_text()),
     ]
 
 
@@ -45,6 +46,10 @@ def to_json(findings: list[Finding], run: RunInfo) -> str:
         "sources": [
             {"provider": s.provider, "file": s.file, "sha256": s.sha256} for s in run.sources
         ],
+        "unknown_okta_statuses": {
+            "count": len(run.unknown_okta_statuses),
+            "values": [ascii(v) for v in run.unknown_okta_statuses],
+        },
         "findings": [f.to_dict() for f in findings],
     }
     return json.dumps(doc, indent=2, sort_keys=True)

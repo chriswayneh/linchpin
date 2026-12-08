@@ -32,6 +32,16 @@ class RunInfo:
     missing_sources: tuple[str, ...]
     tool_version: str = __version__
     schema_version: int = OUTPUT_SCHEMA_VERSION
+    # Sorted distinct raw Okta status values that are not one of Okta's 8 documented statuses
+    # after normalizing (NFKC, strip, upper). null/missing is not listed.
+    unknown_okta_statuses: tuple[str, ...] = ()
+
+    def unknown_okta_statuses_text(self) -> str:
+        """``0`` or ``N: 'raw1', 'raw2'`` with each raw value shown safely via ascii()."""
+        n = len(self.unknown_okta_statuses)
+        if n == 0:
+            return "0"
+        return f"{n}: " + ", ".join(ascii(v) for v in self.unknown_okta_statuses)
 
     @property
     def incomplete(self) -> bool:

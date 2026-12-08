@@ -33,17 +33,21 @@ escaped so exported values cannot inject HTML, links or table breaks).
 Every format begins with run details: `schema_version` (2 since v0.3.0), `tool_version`,
 `run_time` (the reference time the rules used: `--now`, else the demo epoch, else the current
 UTC time), `incomplete` with `missing_sources`, and `sources` (provider, file name, SHA-256 of
-each source read; for `--demo`, of the generated source's canonical JSON). JSON output schema 2
+each source read; for `--demo`, of the generated source's canonical JSON), and
+`unknown_okta_statuses` (see Okta statuses). JSON output schema 2
 is an object with these fields and a `findings` list; schema 1 (v0.1.x, v0.2.x) was the bare
 findings list. CSV puts the run details on `#` comment lines before the header. To read the
 CSV findings, skip those lines, e.g. `pandas.read_csv(path, comment='#')`, or delete the `#`
 rows in a spreadsheet.
 
 ## Okta statuses
-Okta's eight documented user statuses are grouped for ID002 and ID003 (exact, case-sensitive
-match):
+Okta's eight documented user statuses are grouped for ID002 and ID003. Every non-null status
+is normalized before matching: Unicode NFKC normalization (fullwidth letters become ASCII),
+surrounding whitespace stripped, and uppercased. So `suspended`, ` Suspended ` and the
+fullwidth form match `SUSPENDED`. NFKC does not map lookalike letters from other scripts to
+Latin letters, so a Cyrillic lookalike of `SUSPENDED` does not match it.
 
-| Okta `status` | Group | ID002 (disabled in IdP, active in app) | ID003 (stale login) |
+| Okta `status`, normalized | Group | ID002 (disabled in IdP, active in app) | ID003 (stale login) |
 |---|---|---|---|
 | `ACTIVE` | Live | Counts as enabled: does not fire | Checked |
 | `PASSWORD_EXPIRED` | Live | Counts as enabled: does not fire | Checked |
@@ -53,12 +57,24 @@ match):
 | `PROVISIONED` | Not yet active | Pending activation: does not fire | Skipped |
 | `SUSPENDED` | Disabled | Fires if the app account is active | Skipped |
 | `DEPROVISIONED` | Disabled | Fires if the app account is active | Skipped |
-| null, missing or any other value | Unknown | Does not fire | Checked |
+| null or missing | Unknown | Does not fire | Checked |
+| any other non-null value | Unrecognized | Fails closed: fires if app account is active | Checked |
 
 Live statuses are live credentials (the user can sign in, or gets access back by unlocking or
 resetting the password), so ID002 treats them as enabled. Not-yet-active statuses are pending
-activation: neither enabled nor disabled, so ID002 does not fire and ID003 skips them. Unknown
-values are handled like null: ID002 does not fire and ID003 still checks the account.
+activation: neither enabled nor disabled, so ID002 does not fire and ID003 skips them. A null
+or missing status is unknown: ID002 does not fire and ID003 still checks the account.
+
+An unrecognized status (non-null, still not one of the eight after normalizing, such as `""`,
+`DELETED` or a Cyrillic lookalike) fails closed for ID002: it is treated as possibly disabled,
+so ID002 fires if the app account is active. The finding's reason says the Okta status was
+unrecognized and shows it safely with `ascii()`; its evidence lists these raw values under
+`okta.status_unrecognized`, while `okta.status` lists known disabled statuses in normalized
+form. ID003 still checks the account. The sorted distinct raw unrecognized values from every
+Okta record are reported in the run details as `unknown_okta_statuses` (JSON: an object with
+`count` and `values` shown with `ascii()`; other formats: `0` or `N: ` plus the values), and
+one stderr warning per run lists them. Output schema stays 2 (unreleased). null or missing
+statuses are not listed there.
 
 ## Exit codes
 - `0`: success, with or without findings, including incomplete runs with missing export files

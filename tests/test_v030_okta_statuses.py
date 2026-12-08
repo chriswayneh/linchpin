@@ -7,7 +7,10 @@ Mapping:
 - live (enabled):     ACTIVE, PASSWORD_EXPIRED, LOCKED_OUT, RECOVERY
 - not yet active:     STAGED, PROVISIONED
 - disabled:           SUSPENDED, DEPROVISIONED
-- unknown:            null, missing, any other value
+- unknown:            null, missing
+- unrecognized:       non-null, still not one of the 8 after normalizing (NFKC, strip, upper);
+                      ID002 fails closed (Red Team M1 follow-up,
+                      tests/test_v030_okta_fail_closed.py)
 """
 
 from datetime import datetime, timedelta, timezone
@@ -49,10 +52,12 @@ def test_id002_per_okta_status(status):
         assert found == []
 
 
-@pytest.mark.parametrize("status", [None, "SOMETHING_NEW", "active", ""])
-def test_id002_unknown_okta_status_does_not_fire(status):
+def test_id002_null_okta_status_does_not_fire():
+    # Red Team M1 follow-up: only null/missing is unknown without firing ID002. A non-null
+    # unrecognized value such as "SOMETHING_NEW" or "" now fails closed (see
+    # tests/test_v030_okta_fail_closed.py); "active" normalizes to the live status ACTIVE.
     d = empty()
-    d["okta"] = [{"email": "a@x.com", "status": status}]
+    d["okta"] = [{"email": "a@x.com", "status": None}]
     d["crowd"] = [{"email": "a@x.com", "active": True}]
     assert ids(identity_findings(d, NOW), "ID002") == []
 
