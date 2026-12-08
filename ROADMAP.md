@@ -16,7 +16,10 @@ v0.2.1 checks every duplicate for ID002: a disabled duplicate fires whatever the
 
 ## v0.3: Real exports (in progress)
 Started with run details in every output format (output schema 2) and an incomplete-run
-warning when an expected export file is missing.
+warning when an expected export file is missing. Missing data is labeled as unknown rather
+than as a confirmed problem: ID004 fails closed for privileged or admin accounts with unknown
+MFA (critical, reason `Privileged account: MFA status unknown`), and ID003 labels never signed
+in separately from stale.
 Parsers for native export formats (Entra Graph JSON, Okta CSV/API JSON, Crowd XML/CSV,
 Bitbucket audit log), schema validation, clear parse errors.
 

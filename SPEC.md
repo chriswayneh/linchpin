@@ -34,7 +34,9 @@ Every format begins with run details: `schema_version` (2 since v0.3.0), `tool_v
 `run_time` (the reference time the rules used: `--now`, else the demo epoch, else the current
 UTC time), `incomplete` with `missing_sources`, and `sources` (provider, file name, SHA-256 of
 each source read; for `--demo`, of the generated source's canonical JSON), and
-`unknown_okta_statuses` (see Okta statuses). JSON output schema 2
+`unknown_okta_statuses` (see Okta statuses), `mfa_unknown` (privileged Entra and admin Okta
+records whose MFA field is missing or null) and `never_signed_in` (Entra, Okta and Crowd
+records evaluated by ID003 with no recorded last sign-in). JSON output schema 2
 is an object with these fields and a `findings` list; schema 1 (v0.1.x, v0.2.x) was the bare
 findings list. CSV puts the run details on `#` comment lines before the header, each written
 as one CSV cell through `csv.writer`. In these comment lines `,` and `"` are escaped as
@@ -84,6 +86,34 @@ additive, so consumers that validate strictly must allow it. null or missing sta
 listed there. The list is capped in the run details (all formats) and in the stderr warning:
 at most 20 distinct values, each at most 64 characters (ending in `...` when cut, never inside
 a backslash escape), then `(+K more)`. The count is always the true distinct total.
+
+## Missing data: MFA unknown and never signed in
+Missing values must not be read as a confirmed problem.
+
+- **ID004 (privileged without MFA)** reports privileged Entra (`isPrivileged: true`) and admin
+  Okta (`isAdmin: true`) accounts as critical. Explicit MFA `false` (Entra `mfaRegistered`,
+  Okta `mfaEnrolled`) keeps the reason `Privileged account without MFA`, and evidence gains
+  `"mfa": "false"`. A missing or null MFA field is unknown: ID004 fails closed for privileged
+  and admin accounts, with the reason `Privileged account: MFA status unknown` and evidence
+  such as `{"entra.mfaRegistered": null, "mfa": "unknown"}`. So an export that drops the MFA
+  field cannot hide a critical finding. Non-privileged accounts with unknown MFA give no
+  finding. A missing or null privilege flag (Entra `isPrivileged`, Okta `isAdmin`) counts as
+  not privileged, is not reported, and so is not covered by the fail-closed MFA rule. ID004
+  does not skip disabled privileged or admin accounts, as before. These records
+  are also counted in the run details as `mfa_unknown`. No new rule id is added (ID006 is
+  planned for the dormant privileged rule).
+- **ID003 (stale login)** labels two cases separately, both with rule id ID003 and medium
+  severity. Never signed in: the last sign-in field (Entra `lastSignInDateTime`, Okta
+  `lastLogin`, Crowd `lastAuthenticated`) is missing, null, `""`, or the explicit `never`,
+  `Never` or `NEVER`. The reason is `Never signed in: no recorded sign-in` and evidence has
+  `"sign_in": "never"`. Stale: the last sign-in timestamp is older than `--stale-days` (default
+  90, unchanged). The reason stays `Stale login: no authentication within the stale window`
+  and evidence has `"sign_in": "stale"`. v0.2.x reported a missing, null or empty last sign-in
+  as stale, and rejected an explicit `never` as an invalid timestamp. The loader accepts
+  `never`, `Never` and `NEVER` only in the last sign-in fields. The accounts ID003 skips are
+  unchanged (disabled accounts, Okta `STAGED`/`PROVISIONED`).
+- The run details field `never_signed_in` counts the records ID003 evaluates that are never
+  signed in.
 
 ## Exit codes
 - `0`: success, with or without findings, including incomplete runs with missing export files

@@ -87,6 +87,8 @@ Run details
   run_time:        2026-10-01T15:00:00Z
   incomplete:      no
   unknown_okta_statuses: 0
+  mfa_unknown:     0
+  never_signed_in: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -115,6 +117,8 @@ Run details
   run_time:        2026-10-01T15:00:00Z
   incomplete:      no
   unknown_okta_statuses: 0
+  mfa_unknown:     0
+  never_signed_in: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -249,6 +253,12 @@ by rule, then a findings table. Every format starts with a **Run details** block
   everywhere, including the stderr warning: at most 20 values, each at most 64 characters
   (ending in `...` when cut), then `(+K more)` if values were left out. `count` (and `N`) is
   always the true distinct total. The cap does not apply to ID002 finding evidence.
+- `mfa_unknown`: the number of privileged Entra (`isPrivileged: true`) and admin Okta
+  (`isAdmin: true`) records whose MFA field (Entra `mfaRegistered`, Okta `mfaEnrolled`) is
+  missing or null. ID004 fails closed and reports each of these as critical with the reason
+  `Privileged account: MFA status unknown`.
+- `never_signed_in`: the number of Entra, Okta and Crowd records that ID003 evaluates whose
+  last sign-in is never signed in (see [Never signed in vs stale](#rules)).
 
 Placement per format: table output prints a `Run details` block before the findings table;
 Markdown has a `## Run details` section before `## Summary`; CSV starts with `#` comment lines
@@ -262,8 +272,8 @@ with `'`. To read the CSV findings, skip those lines: in pandas use
 `pandas.read_csv(path, comment='#')`; in Python's `csv` module filter out rows whose first
 field starts with `#`; in a spreadsheet, delete the rows that start with `#`. JSON is an object
 (output schema 2) with `schema_version`, `tool_version`, `run_time`, `incomplete`,
-`missing_sources`, `sources`, `unknown_okta_statuses` and `findings`, where `findings` is the
-list that v0.2.x printed as the whole document.
+`missing_sources`, `sources`, `unknown_okta_statuses`, `mfa_unknown`, `never_signed_in` and
+`findings`, where `findings` is the list that v0.2.x printed as the whole document.
 
 In Markdown output, control characters and Unicode line
 separators are removed, `&`, `<` and `>` become HTML entities, Markdown syntax characters
@@ -276,8 +286,8 @@ links or images.
 |---|---|---|
 | ID001 | high | Active Crowd/Bitbucket account with no Entra or Okta identity (orphan) |
 | ID002 | high | Disabled in Entra / disabled in Okta but active in Crowd/Bitbucket |
-| ID003 | medium | Active Entra/Okta/Crowd account with no login in `--stale-days` |
-| ID004 | critical | Entra privileged or Okta admin without MFA |
+| ID003 | medium | Entra/Okta/Crowd (not disabled or pending): stale or never signed in |
+| ID004 | critical | Entra privileged or Okta admin: MFA `false`, or missing or null (unknown) |
 | ID005 | medium | Several records in one export share a normalized email (duplicate identity) |
 | SIG001 | high | At least `--mass-threshold` distinct repos off-hours in one UTC day |
 | SIG002 | critical | Bitbucket activity after a recent leave date, up to `--now` |
@@ -326,6 +336,46 @@ so a Cyrillic lookalike of `SUSPENDED` does not match it.
   ends with `; ID002 treats them as possibly disabled`. With `signals`, which does not run
   ID002, that clause is left out.
 - **Unknown (null or missing):** never fires ID002 and is not listed in `unknown_okta_statuses`.
+
+**Never signed in vs stale (ID003).** ID003 keeps its rule id and medium severity for both
+cases and labels them separately in the reason and in the evidence field `sign_in`:
+
+- **Never signed in:** the last sign-in is missing, null, `""`, or the explicit `never`,
+  `Never` or `NEVER`. Reason: `Never signed in: no recorded sign-in`. Evidence:
+  `"sign_in": "never"`.
+- **Stale:** the last sign-in is an ISO-8601 timestamp older than `--stale-days`. Reason:
+  `Stale login: no authentication within the stale window`. Evidence: `"sign_in": "stale"`.
+
+The evidence field `sign_in` is `"never"` or `"stale"` to match the label.
+
+The evidence field for the timestamp (for example `okta.lastLogin`) holds the raw value, and
+`days_since` is null for never signed in. The `--stale-days` threshold is unchanged (default
+90). The same accounts are skipped as before: disabled accounts in any source, and Okta
+`STAGED`/`PROVISIONED`. Before v0.3, a missing, null or empty last sign-in was reported as
+"Stale login", and an explicit `never` was a load error. The loader now accepts `never`,
+`Never` and `NEVER` only in the last sign-in fields (Entra `lastSignInDateTime`, Okta
+`lastLogin`, Crowd `lastAuthenticated`); any other non-ISO string, and `never` in a leave
+date or event timestamp, is still a load error (exit 2).
+
+**MFA unknown (ID004).** ID004 reports privileged Entra (`isPrivileged: true`) and admin Okta
+(`isAdmin: true`) accounts. It fails closed when the MFA field is missing or null, so dropping
+the MFA field from an export cannot hide the finding:
+
+| MFA field (Entra `mfaRegistered`, Okta `mfaEnrolled`) | ID004 | Reason | Evidence `mfa` |
+|---|---|---|---|
+| `false` | critical | `Privileged account without MFA` | `"false"` |
+| missing or null | critical | `Privileged account: MFA status unknown` | `"unknown"` |
+| `true` | does not fire | | |
+
+The evidence also holds the raw privilege flag and MFA field, for example
+`{"entra.isPrivileged": true, "entra.mfaRegistered": null, "mfa": "unknown"}`. ID004 does not
+skip disabled privileged or admin accounts, for explicit `false` or for unknown MFA. A
+non-privileged account with unknown MFA gives no finding. A missing or null privilege flag
+(Entra `isPrivileged`, Okta `isAdmin`) counts as not privileged, is not reported, and so is not
+covered by the fail-closed MFA rule. The run details field `mfa_unknown`
+counts the privileged or admin records with unknown MFA. No new rule id is added (ID006 is
+planned for the dormant privileged rule). Before v0.3, a missing or null MFA field was falsy
+and fired critical ID004 with the reason `Privileged account without MFA`.
 
 Off-hours means a weekend, or outside 07:00-20:00 UTC. SIG002 fires only when the leave date is
 within `[now - window, now]` and the activity is after the leave date and not after `now`.
