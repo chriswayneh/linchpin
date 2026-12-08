@@ -739,7 +739,8 @@ def test_page_order_is_entra_json_then_sorted_pages(tmp_path):
     ):
         put(tmp_path, name, env([user(userPrincipalName=upn)]))
     assert [r["userPrincipalName"] for r in records(tmp_path)] == [
-        "a@example.com", "c@example.com", "b@example.com"]  # fmt: skip
+        "a@example.com", "b@example.com", "c@example.com"]  # fmt: skip
+    # natural order: -2 before -10
 
 
 # ---- stderr warnings -----------------------------------------------------------------------

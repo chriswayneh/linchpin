@@ -20,6 +20,18 @@ All notable changes to this project are documented here. Format follows
   `-` or `@`, it is prefixed with `'` (formula guard).
 
 ### Added
+- Paging, order-aware check (Red Team L1): besides the order-independent rule (exactly one
+  page without an `@odata.nextLink` per chain), the pages are walked in read order
+  (`entra.json` first, then the extra pages). If exactly one page has no `@odata.nextLink` but
+  a later page still has one, the reason
+  `entra users (paging incomplete: page after terminal page has @odata.nextLink)` is added
+  (same wording for the MFA report chain), so `incomplete` is `true`. Extra pages are now
+  ordered naturally (digit runs compared by value), so `entra-users-2.json` comes before
+  `entra-users-10.json` and numbering from 1 to 10 gives no false positive.
+- `privilege_unknown` identifiers are now the `userPrincipalName`, followed by ` (mail)` only
+  when `mail` differs from it ignoring case. Capping and escaping are unchanged.
+- `short_repr` truncation keeps the closing quote after the `...` (`'abc...'`), still within
+  the 64-character cap.
 - Unknown privilege is visible: the additive run-details fields `privilege_unknown`
   (`count` and `values`, capped at 20 values of 64 characters, `ascii()`-escaped, like
   `unknown_okta_statuses`) and `privilege_unknown_disabled` (a count). `privilege_unknown`
@@ -113,8 +125,9 @@ All notable changes to this project are documented here. Format follows
   export that drops the MFA field cannot hide a critical finding. Explicit `false` keeps the
   reason `Privileged account without MFA`, and its evidence gains `"mfa": "false"`.
   Non-privileged accounts with unknown MFA give no finding. A missing or null privilege flag
-  (Entra `isPrivileged`, Okta `isAdmin`) counts as not privileged, is not reported, and so is
-  not covered by the fail-closed MFA rule. These unknown-MFA privileged and
+  (Entra `isPrivileged`, Okta `isAdmin`) still raises no finding. Enabled Entra accounts with
+  a missing or null `isPrivileged` are listed in `privilege_unknown`, and the run is marked
+  incomplete. These unknown-MFA privileged and
   admin records are also counted in the run details as `mfa_unknown`. No new rule id is added.
 - ID003 labels never signed in separately from stale, with the same rule id, medium severity
   and `--stale-days` threshold. A missing, null, empty or explicit-never last sign-in has the

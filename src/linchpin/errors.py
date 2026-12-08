@@ -42,6 +42,12 @@ def short_repr(value: object, limit: int = ECHO_MAX_CHARS) -> str:
     """``repr(value)`` capped at ``limit`` characters (ending in ``...``), keeping repr escaping.
 
     Used in error messages that echo a value from an export, so a huge value cannot flood
-    stderr. The cut never splits a backslash escape.
+    stderr. The cut never splits a backslash escape. When ``repr`` is quoted and the value is
+    cut, the closing quote is kept after the ``...`` (for example ``'abc...'``).
     """
-    return truncate_display(repr(value), limit)
+    shown = repr(value)
+    if len(shown) <= limit:
+        return shown
+    if len(shown) >= 2 and shown[0] in "'\"" and shown[-1] == shown[0]:
+        return truncate_display(shown[:-1], limit - 1) + shown[-1]
+    return truncate_display(shown, limit)

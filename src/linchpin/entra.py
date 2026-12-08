@@ -327,6 +327,11 @@ def _paging_problem(pages: list[Page]) -> str | None:
         return None
     terminal = _terminal_pages(pages)
     if terminal == 1:
+        # Order-aware check: in read order, nothing that has an @odata.nextLink may follow the
+        # one terminal page (that page says there are more pages that were not saved).
+        first_terminal = next(i for i, p in enumerate(pages) if not p.has_next)
+        if any(p.has_next for p in pages[first_terminal + 1 :]):
+            return "page after terminal page has @odata.nextLink"
         return None
     if terminal == 0:
         return "every page has @odata.nextLink"
@@ -449,12 +454,17 @@ def simple_gap_reason(n: int) -> str:
 
 
 def privilege_identifier(record: dict[str, Any]) -> str:
-    """Stable identifier of an Entra record: mail, else userPrincipalName (the match key)."""
-    for key in ("mail", "userPrincipalName"):
-        value = record.get(key)
-        if isinstance(value, str) and value:
-            return value
-    return "(no identifier)"
+    """Identifier of an Entra record: the userPrincipalName, plus `` (mail)`` only when ``mail``
+    differs from it case-insensitively. A record without a UPN falls back to ``mail``."""
+    upn = record.get("userPrincipalName")
+    mail = record.get("mail")
+    upn = upn if isinstance(upn, str) and upn else None
+    mail = mail if isinstance(mail, str) and mail else None
+    if upn is None:
+        return mail or "(no identifier)"
+    if mail is not None and mail.lower() != upn.lower():
+        return f"{upn} ({mail})"
+    return upn
 
 
 def privilege_unknown(

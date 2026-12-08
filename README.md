@@ -246,8 +246,9 @@ the whole `{"value": [...]}` envelope, not just the array. Put these files in `-
 | `entra-mfa.json` | `GET /reports/authenticationMethods/userRegistrationDetails` |
 | `entra-mfa-<name>.json` | more pages of the report |
 
-Pages are read in this order: `entra.json`, then `entra-users-*.json` sorted by name (same for
-the report). One page is enough when there is no `@odata.nextLink`. The shape is detected from
+Pages are read in this order: `entra.json`, then `entra-users-*.json` in natural order (digit
+runs compared by value, so `-2` comes before `-10`; same for the report). One page is enough
+when there is no `@odata.nextLink`. The shape is detected from
 the content: a row of the other shape, a simple-format field (`mfaRegistered`, `isPrivileged`,
 `lastSignInDateTime`) in a Graph row, a Graph field (`signInActivity`, `isMfaRegistered`) in a
 simple array, a simple array combined with other Entra files, an unexpected top-level key, a
@@ -263,7 +264,7 @@ no `id` does `userPrincipalName` decide. Two different ids are never joined.
 | `accountEnabled` | users: `accountEnabled` |
 | `lastSignInDateTime` | users: `signInActivity`, see below; `null` means never signed in |
 | `mfaRegistered` | report: `isMfaRegistered` (missing from the report: unknown) |
-| `isPrivileged` | report: `isAdmin` (missing from the report: unknown, not privileged) |
+| `isPrivileged` | report: `isAdmin` (missing from the report: unknown) |
 
 - **What sets privileged:** only the report's `isAdmin`, which Microsoft documents as "the user
   has an admin role in the tenant". There is no separate privileged flag in Graph. Any
@@ -286,25 +287,29 @@ no `id` does `userPrincipalName` decide. Two different ids are never joined.
   `entra-mfa.json`, or when no user has `signInActivity`, or when a page chain is not complete
   (see below), a warning says so. These warnings go to stderr for `identity` only and are not
   part of the run details.
-- **Page chains:** each chain (the users export, the MFA registration report) must have
-  exactly one page without an `@odata.nextLink`, whatever the file order. If every page has an
-  `@odata.nextLink`, later pages were not saved. If more than one page has none, pages of two
-  chains or a duplicated last page are mixed. Either way the run is marked `incomplete`, the
-  run details list `entra users (paging incomplete: <why>)` and/or
-  `entra mfa report (paging incomplete: <why>)` in `incomplete_reasons`, and `identity` prints
-  a stderr warning. A missing middle page cannot be detected when the last page is present,
-  because the saved pages still have exactly one page without a next link.
-- **Page file names:** pages are read in name order only for output; the paging check does not
-  depend on it. Use zero-padded numbers in extra page names (`entra-users-01.json` to
-  `entra-users-10.json`) so the name order matches the page order. With plain numbers,
-  `entra-users-10.json` sorts before `entra-users-2.json`.
+- **Page chains:** each chain (the users export, the MFA registration report) is checked in two
+  ways, and either problem marks the run `incomplete`, adds
+  `entra users (paging incomplete: <why>)` and/or `entra mfa report (paging incomplete: <why>)`
+  to `incomplete_reasons`, and makes `identity` print a stderr warning.
+  - Order-independent: the chain must have exactly one page without an `@odata.nextLink`. If
+    every page has an `@odata.nextLink`, later pages were not saved. If more than one page has
+    none, pages of two chains or a duplicated last page are mixed.
+  - Order-aware: walk the pages in read order (`entra.json` first, then the extra pages in
+    natural order). If exactly one page has no `@odata.nextLink` but a later page in that order
+    still has one, the reason is `page after terminal page has @odata.nextLink`.
+  A missing middle page cannot be detected when the last page is present and follows it in
+  read order, because the saved pages still have exactly one page without a next link.
+- **Page file names:** extra pages are ordered naturally, so `entra-users-2.json` comes before
+  `entra-users-10.json` and plain numbers need no zero padding. Zero-padded names
+  (`entra-users-01.json`) also work.
 - **Unknown privilege:** an Entra account whose `isPrivileged` is missing or null cannot be
   evaluated by ID004 (ID004 needs `isPrivileged: true`). This happens for every user when no
   MFA registration report is supplied, for a user missing from a supplied report, and for a
   report row whose `isAdmin` is null (also when duplicate rows merge null with `false`). There
   are no per-account findings for this. Instead the run details list the enabled accounts
-  (`accountEnabled` true or null) in `privilege_unknown` (count and identifiers, `mail` else
-  `userPrincipalName`), and the run is marked `incomplete`:
+  (`accountEnabled` true or null) in `privilege_unknown` (count and identifiers: the
+  `userPrincipalName`, followed by ` (mail)` only when `mail` differs from it ignoring case),
+  and the run is marked `incomplete`:
   `entra mfa report missing (ID004 not evaluated)` when no report was supplied but Graph-shaped
   users were, or `entra mfa report: N enabled user(s) missing (ID004 not evaluated)` when
   enabled users are missing from a supplied report or have unknown privilege there. Disabled
@@ -319,7 +324,8 @@ no `id` does `userPrincipalName` decide. Two different ids are never joined.
   naming it, so it is not ignored silently.
 - **Long values in errors:** when a load error repeats a value from an export (a key, a
   timestamp, a file name), the value is shown with `repr()` escaping and cut to 64 characters
-  with `...`.
+  with `...`; if the value is a quoted string, the closing quote is kept after the `...`
+  (`'abc...'`).
 - **Guests:** a B2B guest `userPrincipalName` such as
   `henry_partner.example.com#EXT#@tenant.onmicrosoft.com` is kept as it is; the real address is
   in `mail`, which is what correlation uses.
@@ -372,8 +378,9 @@ by rule, then a findings table. Every format starts with a **Run details** block
   last sign-in is never signed in (see [Never signed in vs stale](#rules)).
 - `privilege_unknown`: the enabled Entra accounts (`accountEnabled` true or null) whose
   `isPrivileged` is missing or null, so ID004 cannot evaluate them. JSON shows an object with
-  `count` (records) and `values` (the sorted distinct identifiers, `mail` else
-  `userPrincipalName`), capped and `ascii()`-escaped like `unknown_okta_statuses`: at most 20
+  `count` (records) and `values` (the sorted distinct identifiers: the `userPrincipalName`,
+  followed by ` (mail)` only when `mail` differs from it ignoring case), capped and
+  `ascii()`-escaped like `unknown_okta_statuses`: at most 20
   values of at most 64 characters, then `(+K more)`. The table, CSV and Markdown run details
   show `0`, or `N: ` followed by those values, through the same CSV and Markdown escaping.
 - `privilege_unknown_disabled`: the number of disabled Entra accounts (`accountEnabled: false`)
@@ -491,8 +498,9 @@ The evidence also holds the raw privilege flag and MFA field, for example
 `{"entra.isPrivileged": true, "entra.mfaRegistered": null, "mfa": "unknown"}`. ID004 does not
 skip disabled privileged or admin accounts, for explicit `false` or for unknown MFA. A
 non-privileged account with unknown MFA gives no finding. A missing or null privilege flag
-(Entra `isPrivileged`, Okta `isAdmin`) counts as not privileged, is not reported, and so is not
-covered by the fail-closed MFA rule. The run details field `mfa_unknown`
+(Entra `isPrivileged`, Okta `isAdmin`) still raises no finding. Enabled Entra accounts with a
+missing or null `isPrivileged` are listed in `privilege_unknown`, and the run is marked
+incomplete. The run details field `mfa_unknown`
 counts the privileged or admin records with unknown MFA. No new rule id is added (ID006 is
 planned for the dormant privileged rule). Before v0.3, a missing or null MFA field was falsy
 and fired critical ID004 with the reason `Privileged account without MFA`.

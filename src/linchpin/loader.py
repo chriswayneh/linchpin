@@ -186,6 +186,22 @@ _EXTRA_PREFIXES = ("entra-users-", "entra-mfa-")
 _EXTRA_NAME = re.compile(r"^entra-(users|mfa)-[A-Za-z0-9._-]{1,64}\.json$")
 
 
+def _natural_key(name: str) -> tuple[tuple[int, int, str], ...]:
+    """Sort key that compares runs of digits by value, so ``-2`` comes before ``-10``.
+
+    Each part is (kind, number, text). A digit run (kind 0) is compared numerically and sorts
+    before a text run (kind 1) at the same position. Names equal ignoring leading zeros keep a
+    stable order through the digit text.
+    """
+    parts: list[tuple[int, int, str]] = []
+    for chunk in re.split(r"(\d+)", name):
+        if chunk.isdigit():
+            parts.append((0, int(chunk), chunk))
+        elif chunk:
+            parts.append((1, 0, chunk))
+    return tuple(parts)
+
+
 def _entra_file_names(base: Path) -> tuple[list[str], list[str]]:
     """(users files, MFA report files) present in ``base``, in read order.
 
@@ -209,6 +225,8 @@ def _entra_file_names(base: Path) -> tuple[list[str], list[str]]:
             )
         _export_present(base / name)  # a dangling symlink or loop is a load error
         (users if name.startswith("entra-users-") else mfa).append(name)
+    users.sort(key=_natural_key)
+    mfa.sort(key=_natural_key)
     first_users = [n for n in ("entra.json",) if _export_present(base / n)]
     first_mfa = [n for n in ("entra-mfa.json",) if _export_present(base / n)]
     return first_users + users, first_mfa + mfa

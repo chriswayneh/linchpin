@@ -36,15 +36,17 @@ Mapping: `mfaRegistered` from `isMfaRegistered`, `isPrivileged` from `isAdmin` (
 "has an admin role in the tenant"; nothing else sets it), `lastSignInDateTime` from
 `signInActivity.lastSuccessfulSignInDateTime` when present, else the later of
 `lastSignInDateTime` and `lastNonInteractiveSignInDateTime`; a null value is never signed in. A
-user missing from the report has unknown MFA and unknown privilege (not privileged, so ID004
-does not evaluate it); the CLI warns on stderr. Every file is read with the same safety checks
-and listed in `sources` with its SHA-256. Each page chain (users export, report) must have exactly one page without an
-`@odata.nextLink`, whatever the file order. If every page has one, or more than one page has
-none, the run is incomplete: `incomplete` is true and `incomplete_reasons` lists
-`entra users (paging incomplete: <why>)` and/or `entra mfa report (paging incomplete: <why>)`,
-next to the stderr warning. A missing middle page is not detectable when the last page is
-present. Zero-padded extra page names (`entra-users-01.json`) are recommended so name order
-matches page order. Unknown privilege: enabled Entra accounts (`accountEnabled` true or null)
+user missing from the report has unknown MFA and unknown privilege, so ID004 gives no finding
+for it; it is listed in `privilege_unknown` when enabled, and the CLI warns on stderr. Every file is read with the same safety checks
+and listed in `sources` with its SHA-256. Each page chain (users export, report) is checked two ways. Order-independent: it must have
+exactly one page without an `@odata.nextLink`; if every page has one, or more than one page has
+none, the run is incomplete. Order-aware: in read order (`entra.json` first, then the extra
+pages in natural order, digit runs by value), if exactly one page has no `@odata.nextLink` but
+a later page still has one, the run is incomplete with the reason
+`page after terminal page has @odata.nextLink`. In each case `incomplete` is true and
+`incomplete_reasons` lists `entra users (paging incomplete: <why>)` and/or
+`entra mfa report (paging incomplete: <why>)`, next to the stderr warning. A missing middle
+page is not detectable when the last page is present and follows it in read order. Unknown privilege: enabled Entra accounts (`accountEnabled` true or null)
 whose `isPrivileged` is missing or null are listed in the run-details field `privilege_unknown`
 (`count` and `values`, capped and escaped like `unknown_okta_statuses`), and make the run
 incomplete with `entra mfa report missing (ID004 not evaluated)` (no report supplied but
@@ -128,8 +130,9 @@ Missing values must not be read as a confirmed problem.
   and admin accounts, with the reason `Privileged account: MFA status unknown` and evidence
   such as `{"entra.mfaRegistered": null, "mfa": "unknown"}`. So an export that drops the MFA
   field cannot hide a critical finding. Non-privileged accounts with unknown MFA give no
-  finding. A missing or null privilege flag (Entra `isPrivileged`, Okta `isAdmin`) counts as
-  not privileged, is not reported, and so is not covered by the fail-closed MFA rule. ID004
+  finding. A missing or null privilege flag (Entra `isPrivileged`, Okta `isAdmin`) still
+  raises no finding. Enabled Entra accounts with a missing or null `isPrivileged` are listed
+  in `privilege_unknown`, and the run is marked incomplete. ID004
   does not skip disabled privileged or admin accounts, as before. These records
   are also counted in the run details as `mfa_unknown`. No new rule id is added (ID006 is
   planned for the dormant privileged rule).

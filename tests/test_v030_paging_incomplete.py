@@ -126,7 +126,7 @@ def test_both_chains_unfinished_listed_in_order(tmp_path, capsys):
     assert USERS_WARNING in lines and REPORT_WARNING in lines
 
 
-def test_terminal_page_first_and_later_page_linked_is_complete(tmp_path, capsys):
+def test_terminal_page_first_and_later_page_linked_is_incomplete(tmp_path, capsys):
     # entra.json has no nextLink, the later page has one: exactly one terminal page.
     base(
         tmp_path,
@@ -135,7 +135,9 @@ def test_terminal_page_first_and_later_page_linked_is_complete(tmp_path, capsys)
         entra_mfa=env([plain_reg(), plain_reg(ID2, "b")]),
     )
     doc, _ = run_json(capsys, tmp_path)
-    assert doc["incomplete_reasons"] == []
+    assert doc["incomplete_reasons"] == [
+        "entra users (paging incomplete: page after terminal page has @odata.nextLink)"
+    ]
 
 
 def test_extra_pages_are_sorted_by_name(tmp_path, capsys):
@@ -172,8 +174,10 @@ def test_two_terminal_pages_are_incomplete(tmp_path, capsys):
         ),
     )
     doc, _ = run_json(capsys, tmp_path)
-    # entra.json linked, a terminal, b linked: one terminal page -> complete
-    assert doc["incomplete_reasons"] == []
+    # entra.json linked, a terminal, b linked: one terminal page, but b follows it with a nextLink
+    assert doc["incomplete_reasons"] == [
+        "entra users (paging incomplete: page after terminal page has @odata.nextLink)"
+    ]
 
 
 # ---- combined with missing export files, other inputs, other command --------------------

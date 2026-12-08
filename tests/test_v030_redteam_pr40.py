@@ -151,7 +151,7 @@ def test_no_per_user_critical_findings_for_unknown_privilege(tmp_path, capsys):
     assert [f for f in doc["findings"] if f["rule_id"] == "ID004"] == []
 
 
-def test_identifier_prefers_mail_then_upn(tmp_path, capsys):
+def test_identifier_is_upn_with_mail_when_it_differs(tmp_path, capsys):
     guest = user(
         id=gid(3),
         userPrincipalName="g_partner.example.com#EXT#@example.onmicrosoft.com",
@@ -164,7 +164,7 @@ def test_identifier_prefers_mail_then_upn(tmp_path, capsys):
     write(tmp_path, entra=env([guest, no_mail]))
     doc, _ = run_json(capsys, tmp_path)
     assert doc["privilege_unknown"]["values"] == [
-        "'g@partner.example.com'",
+        "'g_partner.example.com#EXT#@example.onmicrosoft.com (g@partne...",
         "'nomail@example.com'",
     ]
 
@@ -368,16 +368,21 @@ def test_paging_numbering_1_to_10_no_false_positive(tmp_path, capsys):
     assert doc["incomplete"] is False
 
 
+AFTER_TERMINAL = "page after terminal page has @odata.nextLink"
+
+
 def test_paging_order_does_not_matter_terminal_page_named_first(tmp_path, capsys):
-    # Terminal page is entra.json; a later page has nextLink: two pages, one terminal: complete.
+    # Red Team L1: entra.json is terminal but a later page in read order has a nextLink.
     write(
         tmp_path,
         entra=env([guser("a", 1)]),
         entra_users_2=linked([guser("b", 2)]),
-        entra_mfa=env([greg("a", 1), greg("b", 2)]),
+        entra_mfa=env([greg("a", 1, isAdmin=False), greg("b", 2, isAdmin=False)]),
     )
-    doc, _ = run_json(capsys, tmp_path)
-    assert doc["incomplete_reasons"] == []
+    doc, err = run_json(capsys, tmp_path)
+    assert doc["incomplete"] is True
+    assert doc["incomplete_reasons"] == [f"entra users (paging incomplete: {AFTER_TERMINAL})"]
+    assert AFTER_TERMINAL in err
 
 
 def test_report_chain_uses_same_rule(tmp_path, capsys):
@@ -418,7 +423,7 @@ def test_long_top_level_key_is_capped_in_error(tmp_path, capsys):
     doc["k" * 300] = 1
     write(tmp_path, entra=doc)
     err = fails_with(capsys, tmp_path)
-    assert "unexpected top-level key '" + "k" * 60 in err
+    assert "unexpected top-level key '" + "k" * 59 + "...'" in err
     assert "..." in err
     assert "k" * 100 not in err
 
@@ -566,3 +571,197 @@ def test_app_account_without_any_entra_record_gets_id001(tmp_path, capsys):
     doc, _ = run_json(capsys, tmp_path)
     rules = [f["rule_id"] for f in doc["findings"] if f["user"] == "zoe@example.com"]
     assert "ID001" in rules
+
+
+# ============================================================================================
+# L1: order-aware paging check
+# ============================================================================================
+
+
+def test_l1_report_chain_terminal_first_then_linked(tmp_path, capsys):
+    write(
+        tmp_path,
+        entra=env([guser("a", 1), guser("b", 2)]),
+        entra_mfa=env([greg("a", 1)]),
+        entra_mfa_2=linked([greg("b", 2)]),
+    )
+    doc, err = run_json(capsys, tmp_path)
+    assert doc["incomplete"] is True
+    assert doc["incomplete_reasons"] == [f"entra mfa report (paging incomplete: {AFTER_TERMINAL})"]
+    assert AFTER_TERMINAL in err
+
+
+def test_l1_both_chains(tmp_path, capsys):
+    write(
+        tmp_path,
+        entra=env([guser("a", 1)]),
+        entra_users_2=linked([guser("b", 2)]),
+        entra_mfa=env([greg("a", 1), greg("b", 2)]),
+        entra_mfa_2=linked([greg("c", 3)]),
+    )
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["incomplete_reasons"] == [
+        f"entra users (paging incomplete: {AFTER_TERMINAL})",
+        f"entra mfa report (paging incomplete: {AFTER_TERMINAL})",
+    ]
+
+
+def test_l1_terminal_in_middle_then_linked(tmp_path, capsys):
+    # linked, terminal, linked: one terminal page, but a page after it has a nextLink.
+    write(
+        tmp_path,
+        entra=linked([guser("a", 1)]),
+        entra_users_2=env([guser("b", 2)]),
+        entra_users_3=linked([guser("c", 3)]),
+        entra_mfa=env([greg("a", 1), greg("b", 2), greg("c", 3)]),
+    )
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["incomplete_reasons"] == [f"entra users (paging incomplete: {AFTER_TERMINAL})"]
+
+
+def test_l1_linked_then_terminal_is_complete(tmp_path, capsys):
+    write(
+        tmp_path,
+        entra=linked([guser("a", 1)]),
+        entra_users_2=env([guser("b", 2)]),
+        entra_mfa=env([greg("a", 1), greg("b", 2)]),
+    )
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["incomplete_reasons"] == []
+
+
+def test_l1_two_terminal_pages_keeps_count_wording(tmp_path, capsys):
+    # terminal, linked, terminal: two terminal pages; the count wording wins.
+    write(
+        tmp_path,
+        entra=env([guser("a", 1)]),
+        entra_users_2=linked([guser("b", 2)]),
+        entra_users_3=env([guser("c", 3)]),
+        entra_mfa=env([greg("a", 1), greg("b", 2), greg("c", 3)]),
+    )
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["incomplete_reasons"] == [
+        "entra users (paging incomplete: 2 pages have no @odata.nextLink)"
+    ]
+
+
+def test_l1_numbering_1_to_10_still_no_false_positive(tmp_path, capsys):
+    files = {
+        "entra": linked([guser("p0", 200)]),
+        "entra_mfa": env([greg(f"p{n}", 200 + n) for n in range(11)]),
+    }
+    for n in range(1, 11):
+        rows = [guser(f"p{n}", 200 + n)]
+        # sorted names: 1, 10, 2, ... so entra-users-10 comes right after entra-users-1
+        files[f"entra_users_{n}"] = env(rows) if n == 10 else linked(rows)
+    write(tmp_path, **files)
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["incomplete_reasons"] == []
+
+
+def test_l1_signals_command(tmp_path, capsys):
+    write(
+        tmp_path,
+        entra=env([guser("a", 1)]),
+        entra_users_2=linked([guser("b", 2)]),
+        entra_mfa=env([greg("a", 1), greg("b", 2)]),
+    )
+    doc, _ = run_json(capsys, tmp_path, "signals")
+    assert doc["incomplete_reasons"] == [f"entra users (paging incomplete: {AFTER_TERMINAL})"]
+
+
+# ============================================================================================
+# Info 2: privilege_unknown identifier is the UPN, plus " (mail)" when mail differs
+# ============================================================================================
+
+
+def test_identifier_upn_only_when_mail_equals_upn_ignoring_case(tmp_path, capsys):
+    same = user(id=gid(1), userPrincipalName="Ann@example.com", mail="ann@example.com")
+    write(tmp_path, entra=env([same]))
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["privilege_unknown"]["values"] == ["'Ann@example.com'"]
+
+
+def test_identifier_adds_mail_when_it_differs(tmp_path, capsys):
+    guest = user(
+        id=gid(3),
+        userPrincipalName="g_partner.example.com#EXT#@example.onmicrosoft.com",
+        mail="g@partner.example.com",
+    )
+    write(tmp_path, entra=env([guest]))
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["privilege_unknown"]["values"] == [
+        "'g_partner.example.com#EXT#@example.onmicrosoft.com (g@partne..."
+    ]
+
+
+def test_identifier_upn_when_no_mail(tmp_path, capsys):
+    write(tmp_path, entra=env([user(id=gid(4), userPrincipalName="nomail@example.com", mail=None)]))
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["privilege_unknown"]["values"] == ["'nomail@example.com'"]
+
+
+def test_identifier_mail_only_record(tmp_path, capsys):
+    # simple array record without a UPN: fall back to mail
+    write(tmp_path, entra=[{"mail": "onlymail@example.com"}])
+    doc, _ = run_json(capsys, tmp_path)
+    assert doc["privilege_unknown"]["values"] == ["'onlymail@example.com'"]
+
+
+# ============================================================================================
+# Info 3: truncated short_repr keeps a closing quote
+# ============================================================================================
+
+
+def test_short_repr_truncated_keeps_closing_quote():
+    from linchpin.errors import short_repr
+
+    out = short_repr("a" * 200)
+    assert len(out) == 64
+    assert out == "'" + "a" * 59 + "...'"
+
+
+def test_short_repr_short_value_unchanged():
+    from linchpin.errors import short_repr
+
+    assert short_repr("abc") == "'abc'"
+    assert short_repr(5) == "5"
+
+
+def test_short_repr_double_quoted_repr():
+    from linchpin.errors import short_repr
+
+    out = short_repr("it's " + "b" * 200)
+    assert len(out) <= 64
+    assert out.startswith('"') and out.endswith('..."')
+
+
+def test_short_repr_does_not_split_escape():
+    from linchpin.errors import short_repr
+
+    out = short_repr("\u00e9" * 200)
+    assert len(out) <= 64
+    assert out.endswith("...'")
+    assert "\\x" not in out[-8:] or out[-8:].count("\\x") == out[-8:].count("\\x")
+
+
+def test_short_repr_error_message_has_closing_quote(tmp_path, capsys):
+    doc = env([guser("a", 1)])
+    doc["k" * 300] = 1
+    write(tmp_path, entra=doc)
+    err = fails_with(capsys, tmp_path)
+    assert "...'" in err
+
+
+def test_short_repr_unquoted_long_value():
+    from linchpin.errors import short_repr
+
+    out = short_repr(10**200)
+    assert len(out) == 64 and out.endswith("...") and not out.startswith("'")
+
+
+def test_natural_key_skips_empty_chunks():
+    from linchpin.loader import _natural_key
+
+    assert _natural_key("12") == ((0, 12, "12"),)
+    assert _natural_key("a2") == ((1, 0, "a"), (0, 2, "2"))
