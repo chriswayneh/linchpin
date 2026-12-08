@@ -278,8 +278,14 @@ no `id` does `userPrincipalName` decide. Two different ids are never joined.
   kept: any `false` MFA, any `true` admin.
 - **Report rows with no user** are kept as Entra records with no sign-in data (so ID003 reports
   them as never signed in) and a warning is printed. Without `entra-mfa.json`, or when no user
-  has `signInActivity`, or when every page still has an `@odata.nextLink`, a warning says so.
-  These warnings go to stderr for `identity` only and are not part of the run details.
+  has `signInActivity`, or when the last page still has an `@odata.nextLink`, a warning says
+  so. These warnings go to stderr for `identity` only and are not part of the run details.
+- **Unfinished page chain:** the pages of the users export (and of the report) are read in the
+  order above. If the last page in that order still has an `@odata.nextLink`, more pages exist
+  that were not saved. The run is then marked `incomplete` and the run details list
+  `entra users (paging incomplete)` and/or `entra mfa report (paging incomplete)` in
+  `incomplete_reasons` (see [Output formats](#output-formats)). The stderr warning stays. A
+  chain whose last page has no `@odata.nextLink` is complete.
 - **Guests:** a B2B guest `userPrincipalName` such as
   `henry_partner.example.com#EXT#@tenant.onmicrosoft.com` is kept as it is; the real address is
   in `mail`, which is what correlation uses.
@@ -303,7 +309,14 @@ by rule, then a findings table. Every format starts with a **Run details** block
   with `--data`.
 - `incomplete` and `missing_sources`: `incomplete` is `yes`/`true` when an expected export file
   (`entra.json`, `okta.json`, `crowd.json`, `bitbucket.json`) was missing from `--data DIR`.
-  `missing_sources` lists the missing providers. `--demo` is always complete.
+  `missing_sources` lists the missing providers. It is also `yes`/`true` when the last page of
+  a Graph Entra export still has an `@odata.nextLink` (see below). `--demo` is always complete.
+- `incomplete_reasons`: other reasons the run is incomplete, besides missing export files:
+  `entra users (paging incomplete)` when the last page of the Entra users export still has an
+  `@odata.nextLink`, and `entra mfa report (paging incomplete)` for the MFA registration
+  report. JSON lists them as an array, empty when there are none. CSV and Markdown join them
+  with `; `, or show `(none)`. The table shows them inside its `incomplete` line, like
+  `missing_sources`.
 - `sources`: each source that was read, with its provider, file name (not a path) and SHA-256.
   With `--data`, the hash is of the exact file bytes. With `--demo`, no files are read, so the
   hash is of the generated source's canonical JSON (sorted keys, compact separators), labeled

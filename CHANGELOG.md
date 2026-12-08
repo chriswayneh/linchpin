@@ -20,6 +20,15 @@ All notable changes to this project are documented here. Format follows
   `-` or `@`, it is prefixed with `'` (formula guard).
 
 ### Added
+- Unfinished Entra page chains mark the run incomplete: if the last page of the Graph users
+  export or of the MFA registration report (in read order) still has an `@odata.nextLink`,
+  `incomplete` is `true` and the new additive run-details list `incomplete_reasons` contains
+  `entra users (paging incomplete)` and/or `entra mfa report (paging incomplete)`. The list is
+  empty otherwise, and is in every format: JSON array, CSV `#` comment line and Markdown row,
+  and inside the table's `incomplete` line. The stderr warning for an unfinished chain is kept;
+  its wording now says "the last page has @odata.nextLink" instead of "every page has". The
+  "incomplete run: missing export file(s)" warning is still printed only when a file is
+  missing. Output schema stays 2.
 - Real Entra exports: `entra.json` may now be Microsoft Graph output saved to files, the
   `GET /users` envelope (`entra.json` plus `entra-users-<name>.json` pages) and the
   `reports/authenticationMethods/userRegistrationDetails` report (`entra-mfa.json` plus
@@ -28,7 +37,8 @@ All notable changes to this project are documented here. Format follows
   and more than 100 Entra files are load errors (exit 2). No network calls are made and
   `@odata.nextLink` is never followed. Users join report rows on `id`, else
   `userPrincipalName`, case-insensitively. `isMfaRegistered` sets `mfaRegistered` and the
-  report's `isAdmin` sets `isPrivileged`. The last sign-in is `signInActivity.lastSuccessfulSignInDateTime` when present, else the later of `lastSignInDateTime` and
+  report's `isAdmin` sets `isPrivileged`. The last sign-in is
+  `signInActivity.lastSuccessfulSignInDateTime` when present, else the later of `lastSignInDateTime` and
   `lastNonInteractiveSignInDateTime`; null is never signed in. A user missing from the report
   has unknown MFA and privilege. `identity` prints stderr warnings for gaps (no report, users
   missing from it, report rows with no user, no `signInActivity`, an unfinished page chain).

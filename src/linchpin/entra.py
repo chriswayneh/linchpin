@@ -307,6 +307,34 @@ def _record(
     }
 
 
+PAGING_USERS_REASON = "entra users (paging incomplete)"
+PAGING_REPORT_REASON = "entra mfa report (paging incomplete)"
+_PAGING_WARNING = (
+    "Entra {what} looks incomplete: the last page has @odata.nextLink, so there are more pages"
+)
+
+
+def _unfinished(pages: list[Page]) -> bool:
+    """True if the last page in read order still has an @odata.nextLink (more pages exist)."""
+    return bool(pages) and pages[-1].has_next
+
+
+def _paging_chains(
+    users_pages: list[Page], report_pages: list[Page]
+) -> tuple[tuple[str, list[Page]], ...]:
+    return (("users export", users_pages), ("MFA registration report", report_pages))
+
+
+def paging_incomplete_reasons(users_pages: list[Page], report_pages: list[Page]) -> tuple[str, ...]:
+    """Run-details ``incomplete_reasons`` entries for unfinished page chains, users first."""
+    reasons = []
+    if _unfinished(users_pages):
+        reasons.append(PAGING_USERS_REASON)
+    if _unfinished(report_pages):
+        reasons.append(PAGING_REPORT_REASON)
+    return tuple(reasons)
+
+
 def join(
     users: list[GraphUser],
     registration: list[RegistrationRow],
@@ -379,14 +407,9 @@ def join(
             f"{len(unmatched)} MFA registration row(s) match no Entra user: kept as Entra "
             "records with no sign-in data, so ID003 reports them as never signed in"
         )
-    if users_pages and all(p.has_next for p in users_pages):
-        notes.append(
-            "Entra users export looks incomplete: every page has @odata.nextLink, so the last "
-            "page is missing"
-        )
-    if report_pages and all(p.has_next for p in report_pages):
-        notes.append(
-            "Entra MFA registration report looks incomplete: every page has @odata.nextLink, "
-            "so the last page is missing"
-        )
+    notes += [
+        _PAGING_WARNING.format(what=what)
+        for what, pages in _paging_chains(users_pages, report_pages)
+        if _unfinished(pages)
+    ]
     return records, tuple(notes)

@@ -82,6 +82,8 @@ class LoadedSources:
 
     read: tuple[tuple[str, str, str], ...]
     missing: tuple[str, ...]
+    # Why the run is incomplete besides missing files, e.g. "entra users (paging incomplete)".
+    incomplete_reasons: tuple[str, ...] = ()
     # Warnings about gaps in a Graph Entra export (printed by ``identity``); see entra.join.
     notes: tuple[str, ...] = ()
 
@@ -98,9 +100,10 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     read: list[tuple[str, str, str]] = []
     missing: list[str] = []
     notes: tuple[str, ...] = ()
+    incomplete_reasons: tuple[str, ...] = ()
     for key, fname in FILES.items():
         if key == "entra":
-            records, notes, entra_read = _load_entra(base)
+            records, notes, entra_read, incomplete_reasons = _load_entra(base)
             if entra_read is None:
                 data[key] = []
                 missing.append(key)
@@ -136,7 +139,7 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     ]
     for fname, section, entries in sections:
         _validate_entries(fname, section, entries)
-    return data, LoadedSources(tuple(read), tuple(missing), notes)
+    return data, LoadedSources(tuple(read), tuple(missing), incomplete_reasons, notes)
 
 
 def _decode_json(path: Path, raw: bytes) -> Any:
@@ -191,8 +194,16 @@ def _entra_file_names(base: Path) -> tuple[list[str], list[str]]:
 
 def _load_entra(
     base: Path,
-) -> tuple[list[dict[str, Any]], tuple[str, ...], list[tuple[str, str, str]] | None]:
-    """Read every Entra file: (records, warnings, files read) or files read None if none exist.
+) -> tuple[
+    list[dict[str, Any]],
+    tuple[str, ...],
+    list[tuple[str, str, str]] | None,
+    tuple[str, ...],
+]:
+    """Read every Entra file.
+
+    Returns (records, warnings, files read, incomplete reasons); files read is None if no Entra
+    file exists.
 
     The simple array format (entra.json as a JSON array) is returned as is. Graph envelopes are
     parsed, validated and joined by ``entra.join``. Every file is read through ``_read_capped``
@@ -200,7 +211,7 @@ def _load_entra(
     """
     user_files, mfa_files = _entra_file_names(base)
     if not user_files and not mfa_files:
-        return [], (), None
+        return [], (), None, ()
     if len(user_files) + len(mfa_files) > MAX_ENTRA_FILES:
         raise LoadError(
             f"{base}: too many Entra export files (more than {MAX_ENTRA_FILES}): "
@@ -228,7 +239,7 @@ def _load_entra(
                 + ": use Graph envelopes for all Entra files, or only the simple entra.json"
             )
         entra.check_simple_array("entra.json", docs["entra.json"])
-        return docs["entra.json"], (), read
+        return docs["entra.json"], (), read, ()
     users_pages = [entra.parse_envelope(f, docs[f]) for f in user_files]
     report_pages = [entra.parse_envelope(f, docs[f]) for f in mfa_files]
     users: list[entra.GraphUser] = []
@@ -244,7 +255,7 @@ def _load_entra(
         users_pages=users_pages,
         report_pages=report_pages,
     )
-    return records, notes, read
+    return records, notes, read, entra.paging_incomplete_reasons(users_pages, report_pages)
 
 
 def _export_present(path: Path) -> bool:

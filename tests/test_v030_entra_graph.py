@@ -790,8 +790,8 @@ def test_warning_users_pages_all_have_next_link(tmp_path, capsys):
     write(tmp_path, entra=env([user(signInActivity=None)], **{"@odata.nextLink": link}),
           entra_mfa=env([reg()]))  # fmt: skip
     assert warnings(capsys, tmp_path) == [
-        "linchpin: warning: Entra users export looks incomplete: every page has "
-        "@odata.nextLink, so the last page is missing"
+        "linchpin: warning: Entra users export looks incomplete: the last page has "
+        "@odata.nextLink, so there are more pages"
     ]
 
 
@@ -800,8 +800,8 @@ def test_warning_report_pages_all_have_next_link(tmp_path, capsys):
     write(tmp_path, entra=env([user(signInActivity=None)]),
           entra_mfa=env([reg()], **{"@odata.nextLink": link}))  # fmt: skip
     assert warnings(capsys, tmp_path) == [
-        "linchpin: warning: Entra MFA registration report looks incomplete: every page has "
-        "@odata.nextLink, so the last page is missing"
+        "linchpin: warning: Entra MFA registration report looks incomplete: the last page has "
+        "@odata.nextLink, so there are more pages"
     ]
 
 

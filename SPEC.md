@@ -38,7 +38,13 @@ Mapping: `mfaRegistered` from `isMfaRegistered`, `isPrivileged` from `isAdmin` (
 `lastSignInDateTime` and `lastNonInteractiveSignInDateTime`; a null value is never signed in. A
 user missing from the report has unknown MFA and unknown privilege (not privileged, so ID004
 does not evaluate it); the CLI warns on stderr. Every file is read with the same safety checks
-and listed in `sources` with its SHA-256. See the README for the full rules.
+and listed in `sources` with its SHA-256. If the last page of the users export or of the report
+(in read order: `entra.json` first, then sorted extra pages) still has an `@odata.nextLink`, the
+run is incomplete: `incomplete` is true and `incomplete_reasons` lists
+`entra users (paging incomplete)` and/or `entra mfa report (paging incomplete)`, next to the
+stderr warning. `lastSuccessfulSignInDateTime` was added on 1 December 2023 and not backfilled,
+so a user whose last sign-in is older is reported as never signed in; this still fires ID003 at
+the same severity. See the README for the full rules.
 
 ## Outputs
 `--format table` (default), `json`, `csv`, `markdown` (summary counts plus a findings table,

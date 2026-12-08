@@ -62,8 +62,9 @@ def test_csv_comment_lines_have_no_formula_cells(formula_dir, capsys):
     rows = list(csv.reader(io.StringIO(out)))
     comments = [r for r in rows if r and r[0].startswith("#")]
     assert (
-        len(comments) == 8 + 4
-    )  # run fields incl. unknown_okta_statuses, mfa_unknown, never_signed_in, plus 4 sources
+        len(comments) == 9 + 4
+    )  # run fields (incl. unknown_okta_statuses, mfa_unknown, never_signed_in, incomplete_reasons)
+    # plus 4 sources
     for row in comments:
         assert len(row) == 1, row  # one cell per comment line
         for cell in row:

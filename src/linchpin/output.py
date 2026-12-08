@@ -22,7 +22,11 @@ def _evidence_str(f: Finding) -> str:
 def _incomplete_text(run: RunInfo) -> str:
     if not run.incomplete:
         return "no"
-    return "yes (missing sources: " + ", ".join(run.missing_sources) + ")"
+    parts = []
+    if run.missing_sources:
+        parts.append("missing sources: " + ", ".join(run.missing_sources))
+    parts.extend(run.incomplete_reasons)
+    return "yes (" + "; ".join(parts) + ")"
 
 
 def _run_fields(run: RunInfo) -> list[tuple[str, str]]:
@@ -32,6 +36,7 @@ def _run_fields(run: RunInfo) -> list[tuple[str, str]]:
         ("run_time", run.run_time_iso()),
         ("incomplete", "yes" if run.incomplete else "no"),
         ("missing_sources", ", ".join(run.missing_sources) or "(none)"),
+        ("incomplete_reasons", run.incomplete_reasons_text()),
         ("unknown_okta_statuses", run.unknown_okta_statuses_text()),
         ("mfa_unknown", str(run.mfa_unknown)),
         ("never_signed_in", str(run.never_signed_in)),
@@ -45,6 +50,7 @@ def to_json(findings: list[Finding], run: RunInfo) -> str:
         "run_time": run.run_time_iso(),
         "incomplete": run.incomplete,
         "missing_sources": list(run.missing_sources),
+        "incomplete_reasons": list(run.incomplete_reasons),
         "sources": [
             {"provider": s.provider, "file": s.file, "sha256": s.sha256} for s in run.sources
         ],
@@ -113,7 +119,7 @@ def to_csv(findings: list[Finding], run: RunInfo) -> str:
 def _run_block_table(run: RunInfo) -> list[str]:
     out = ["Run details"]
     for key, value in _run_fields(run):
-        if key == "missing_sources":
+        if key in ("missing_sources", "incomplete_reasons"):
             continue  # shown inside the incomplete line
         if key == "incomplete":
             value = _incomplete_text(run)

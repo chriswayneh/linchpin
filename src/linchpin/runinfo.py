@@ -39,6 +39,9 @@ class RunInfo:
     mfa_unknown: int = 0
     # Entra, Okta and Crowd records evaluated by ID003 with no recorded last sign-in.
     never_signed_in: int = 0
+    # Other reasons the run is incomplete, e.g. "entra users (paging incomplete)" when the last
+    # page of a Graph Entra export still has an @odata.nextLink.
+    incomplete_reasons: tuple[str, ...] = ()
 
     def unknown_okta_statuses_text(self) -> str:
         """``0`` or ``N: 'raw1', 'raw2'`` with each raw value shown safely via ascii().
@@ -53,7 +56,10 @@ class RunInfo:
 
     @property
     def incomplete(self) -> bool:
-        return bool(self.missing_sources)
+        return bool(self.missing_sources) or bool(self.incomplete_reasons)
+
+    def incomplete_reasons_text(self) -> str:
+        return "; ".join(self.incomplete_reasons) or "(none)"
 
     def run_time_iso(self) -> str:
         """UTC ISO 8601 with a ``Z`` suffix, whole seconds."""
