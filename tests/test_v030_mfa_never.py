@@ -57,21 +57,27 @@ def okta_admin(mfa):
     return u
 
 
-# ---- ID004: unknown MFA is not a confirmed "no MFA" -------------------------------------
+# ---- ID004: unknown MFA on privileged/admin accounts fails closed (Red Team M1, PR #39) ---
+# These tests first asserted that missing/null MFA gave no ID004 (e36d8b8). Red Team M1 showed
+# that let a shaped export hide a critical finding, so unknown MFA now fires ID004 critical.
 
 
 @pytest.mark.parametrize("mfa", [MISSING, None])
-def test_id004_entra_missing_or_null_mfa_does_not_fire(mfa):
+def test_id004_entra_missing_or_null_mfa_fails_closed(mfa):
     d = empty()
     d["entra"] = [entra_priv(mfa)]
-    assert ids(identity_findings(d, NOW), "ID004") == []
+    [f] = ids(identity_findings(d, NOW), "ID004")
+    assert (f.severity, f.reason) == ("critical", "Privileged account: MFA status unknown")
+    assert f.evidence["mfa"] == "unknown"
 
 
 @pytest.mark.parametrize("mfa", [MISSING, None])
-def test_id004_okta_missing_or_null_mfa_does_not_fire(mfa):
+def test_id004_okta_missing_or_null_mfa_fails_closed(mfa):
     d = empty()
     d["okta"] = [okta_admin(mfa)]
-    assert ids(identity_findings(d, NOW), "ID004") == []
+    [f] = ids(identity_findings(d, NOW), "ID004")
+    assert (f.severity, f.reason) == ("critical", "Privileged account: MFA status unknown")
+    assert f.evidence["mfa"] == "unknown"
 
 
 def test_id004_explicit_false_still_fires_critical():
@@ -82,6 +88,7 @@ def test_id004_explicit_false_still_fires_critical():
     by_source = {f.source: f for f in found}
     assert sorted(by_source) == ["entra", "okta"]
     assert all(f.severity == "critical" for f in found)
+    assert all(f.reason == "Privileged account without MFA" for f in found)
     assert by_source["entra"].evidence["entra.mfaRegistered"] is False
     assert by_source["okta"].evidence["okta.mfaEnrolled"] is False
 

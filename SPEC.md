@@ -90,11 +90,16 @@ a backslash escape), then `(+K more)`. The count is always the true distinct tot
 ## Missing data: MFA unknown and never signed in
 Missing values must not be read as a confirmed problem.
 
-- **ID004 (privileged without MFA)** fires only when the MFA field is explicitly `false`
-  (Entra `mfaRegistered` for `isPrivileged`, Okta `mfaEnrolled` for `isAdmin`). A missing or
-  null MFA field is unknown, so ID004 does not fire. v0.2.x treated it as falsy and fired
-  critical ID004. No separate finding or rule id is added for unknown MFA; these records are
-  counted in the run details as `mfa_unknown` (privileged Entra and admin Okta records only).
+- **ID004 (privileged without MFA)** reports privileged Entra (`isPrivileged: true`) and admin
+  Okta (`isAdmin: true`) accounts as critical. Explicit MFA `false` (Entra `mfaRegistered`,
+  Okta `mfaEnrolled`) keeps the reason `Privileged account without MFA`, and evidence gains
+  `"mfa": "false"`. A missing or null MFA field is unknown: ID004 fails closed for privileged
+  and admin accounts, with the reason `Privileged account: MFA status unknown` and evidence
+  such as `{"entra.mfaRegistered": null, "mfa": "unknown"}`. So an export that drops the MFA
+  field cannot hide a critical finding. Non-privileged accounts with unknown MFA give no
+  finding. ID004 does not skip disabled privileged or admin accounts, as before. These records
+  are also counted in the run details as `mfa_unknown`. No new rule id is added (ID006 is
+  planned for the dormant privileged rule).
 - **ID003 (stale login)** labels two cases separately, both with rule id ID003 and medium
   severity. Never signed in: the last sign-in field (Entra `lastSignInDateTime`, Okta
   `lastLogin`, Crowd `lastAuthenticated`) is missing, null, `""`, or the explicit `never`,

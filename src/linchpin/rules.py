@@ -294,30 +294,26 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
                     )
                 )
 
-    for u in data["entra"]:
-        if u.get("isPrivileged") and u.get("mfaRegistered") is False:
-            email = display_id(u, "entra")
+    for source, priv_field in (("entra", "isPrivileged"), ("okta", "isAdmin")):
+        mfa_field = MFA_FIELDS[source]
+        for u in data[source]:
+            if not u.get(priv_field):
+                continue
+            mfa = u.get(mfa_field)
+            if mfa is False:
+                reason, label = RULES["ID004"], MFA_FALSE
+            elif mfa is None:  # missing or null: unknown, fail closed
+                reason, label = MFA_UNKNOWN_REASON, MFA_UNKNOWN
+            else:
+                continue
             findings.append(
                 Finding(
                     "ID004",
                     "critical",
-                    email,
-                    "entra",
-                    RULES["ID004"],
-                    {"entra.isPrivileged": True, "entra.mfaRegistered": u.get("mfaRegistered")},
-                )
-            )
-    for u in data["okta"]:
-        if u.get("isAdmin") and u.get("mfaEnrolled") is False:
-            email = display_id(u, "okta")
-            findings.append(
-                Finding(
-                    "ID004",
-                    "critical",
-                    email,
-                    "okta",
-                    RULES["ID004"],
-                    {"okta.isAdmin": True, "okta.mfaEnrolled": u.get("mfaEnrolled")},
+                    display_id(u, source),
+                    source,
+                    reason,
+                    {f"{source}.{priv_field}": True, f"{source}.{mfa_field}": mfa, "mfa": label},
                 )
             )
     return _sorted(findings)
@@ -343,6 +339,9 @@ def is_never_signed_in(value: Any) -> bool:
 
 
 MFA_FIELDS = {"entra": "mfaRegistered", "okta": "mfaEnrolled"}
+MFA_FALSE = "false"
+MFA_UNKNOWN = "unknown"
+MFA_UNKNOWN_REASON = "Privileged account: MFA status unknown"
 
 
 def id003_skipped(source: str, u: dict[str, Any]) -> bool:
@@ -368,7 +367,8 @@ def never_signed_in_count(data: dict[str, Any]) -> int:
 
 def mfa_unknown_count(data: dict[str, Any]) -> int:
     """Number of privileged Entra (isPrivileged) and admin Okta (isAdmin) records whose MFA
-    field is missing or null: MFA status unknown, so ID004 does not fire for them."""
+    field is missing or null: MFA status unknown. ID004 fails closed and reports each of these
+    as critical with the reason "Privileged account: MFA status unknown"."""
     n = 0
     for source, priv_field in (("entra", "isPrivileged"), ("okta", "isAdmin")):
         for u in data[source]:

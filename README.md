@@ -255,7 +255,8 @@ by rule, then a findings table. Every format starts with a **Run details** block
   always the true distinct total. The cap does not apply to ID002 finding evidence.
 - `mfa_unknown`: the number of privileged Entra (`isPrivileged: true`) and admin Okta
   (`isAdmin: true`) records whose MFA field (Entra `mfaRegistered`, Okta `mfaEnrolled`) is
-  missing or null. These accounts have unknown MFA status, so ID004 does not fire for them.
+  missing or null. ID004 fails closed and reports each of these as critical with the reason
+  `Privileged account: MFA status unknown`.
 - `never_signed_in`: the number of Entra, Okta and Crowd records that ID003 evaluates whose
   last sign-in is never signed in (see [Never signed in vs stale](#rules)).
 
@@ -287,7 +288,8 @@ links or images.
 | ID002 | high | Disabled in Entra / disabled in Okta but active in Crowd/Bitbucket |
 | ID003 | medium | Entra/Okta/Crowd account (not disabled or pending) whose last sign-in is older
   than `--stale-days` (stale), or has no recorded last sign-in (never signed in) |
-| ID004 | critical | Entra privileged or Okta admin with MFA explicitly `false` |
+| ID004 | critical | Entra privileged or Okta admin with MFA explicitly `false`, or with MFA
+  missing or null (unknown, fails closed) |
 | ID005 | medium | Several records in one export share a normalized email (duplicate identity) |
 | SIG001 | high | At least `--mass-threshold` distinct repos off-hours in one UTC day |
 | SIG002 | critical | Bitbucket activity after a recent leave date, up to `--now` |
@@ -357,12 +359,23 @@ The evidence field for the timestamp (for example `okta.lastLogin`) holds the ra
 `lastLogin`, Crowd `lastAuthenticated`); any other non-ISO string, and `never` in a leave
 date or event timestamp, is still a load error (exit 2).
 
-**MFA unknown (ID004).** ID004 fires only when the MFA field is explicitly `false`: Entra
-`mfaRegistered: false` for a privileged account, or Okta `mfaEnrolled: false` for an admin.
-A missing or null MFA field means the MFA status is unknown, not "no MFA", so ID004 does not
-fire. Before v0.3, a missing or null MFA field was falsy and fired critical ID004. These
-accounts are counted in the run details as `mfa_unknown` instead of getting a separate
-finding, so no new rule id is added (ID006 is planned for the dormant privileged rule).
+**MFA unknown (ID004).** ID004 reports privileged Entra (`isPrivileged: true`) and admin Okta
+(`isAdmin: true`) accounts. It fails closed when the MFA field is missing or null, so dropping
+the MFA field from an export cannot hide the finding:
+
+| MFA field (Entra `mfaRegistered`, Okta `mfaEnrolled`) | ID004 | Reason | Evidence `mfa` |
+|---|---|---|---|
+| `false` | critical | `Privileged account without MFA` | `"false"` |
+| missing or null | critical | `Privileged account: MFA status unknown` | `"unknown"` |
+| `true` | does not fire | | |
+
+The evidence also holds the raw privilege flag and MFA field, for example
+`{"entra.isPrivileged": true, "entra.mfaRegistered": null, "mfa": "unknown"}`. ID004 does not
+skip disabled privileged or admin accounts, for explicit `false` or for unknown MFA. A
+non-privileged account with unknown MFA gives no finding. The run details field `mfa_unknown`
+counts the privileged or admin records with unknown MFA. No new rule id is added (ID006 is
+planned for the dormant privileged rule). Before v0.3, a missing or null MFA field was falsy
+and fired critical ID004 with the reason `Privileged account without MFA`.
 
 Off-hours means a weekend, or outside 07:00-20:00 UTC. SIG002 fires only when the leave date is
 within `[now - window, now]` and the activity is after the leave date and not after `now`.

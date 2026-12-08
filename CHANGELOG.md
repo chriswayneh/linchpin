@@ -62,10 +62,14 @@ All notable changes to this project are documented here. Format follows
 
 ### Changed
 - Table and Markdown output show a run-details block first (see Added).
-- ID004 (privileged without MFA) fires only when the MFA field is explicitly `false`. A missing
-  or null MFA field (Entra `mfaRegistered`, Okta `mfaEnrolled`) is unknown, so ID004 does not
-  fire for it (v0.2.x: missing or null was falsy and fired critical ID004). These accounts are
-  counted in the run details as `mfa_unknown`. No separate finding or rule id is added.
+- ID004 (privileged without MFA) fails closed for privileged Entra and admin Okta accounts
+  whose MFA field (Entra `mfaRegistered`, Okta `mfaEnrolled`) is missing or null: it reports
+  them as critical ID004 with the reason `Privileged account: MFA status unknown`, and evidence
+  such as `{"entra.mfaRegistered": null, "mfa": "unknown"}` (Okta: `okta.mfaEnrolled`). So an
+  export that drops the MFA field cannot hide a critical finding. Explicit `false` keeps the
+  reason `Privileged account without MFA`, and its evidence gains `"mfa": "false"`.
+  Non-privileged accounts with unknown MFA give no finding. These unknown-MFA privileged and
+  admin records are also counted in the run details as `mfa_unknown`. No new rule id is added.
 - ID003 labels never signed in separately from stale, with the same rule id, medium severity
   and `--stale-days` threshold. A missing, null, empty or explicit-never last sign-in has the
   reason `Never signed in: no recorded sign-in` and evidence `"sign_in": "never"` (v0.2.x:
