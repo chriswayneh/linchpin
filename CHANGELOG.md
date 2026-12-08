@@ -68,7 +68,9 @@ All notable changes to this project are documented here. Format follows
   such as `{"entra.mfaRegistered": null, "mfa": "unknown"}` (Okta: `okta.mfaEnrolled`). So an
   export that drops the MFA field cannot hide a critical finding. Explicit `false` keeps the
   reason `Privileged account without MFA`, and its evidence gains `"mfa": "false"`.
-  Non-privileged accounts with unknown MFA give no finding. These unknown-MFA privileged and
+  Non-privileged accounts with unknown MFA give no finding. A missing or null privilege flag
+  (Entra `isPrivileged`, Okta `isAdmin`) counts as not privileged, is not reported, and so is
+  not covered by the fail-closed MFA rule. These unknown-MFA privileged and
   admin records are also counted in the run details as `mfa_unknown`. No new rule id is added.
 - ID003 labels never signed in separately from stale, with the same rule id, medium severity
   and `--stale-days` threshold. A missing, null, empty or explicit-never last sign-in has the

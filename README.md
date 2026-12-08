@@ -286,10 +286,8 @@ links or images.
 |---|---|---|
 | ID001 | high | Active Crowd/Bitbucket account with no Entra or Okta identity (orphan) |
 | ID002 | high | Disabled in Entra / disabled in Okta but active in Crowd/Bitbucket |
-| ID003 | medium | Entra/Okta/Crowd account (not disabled or pending) whose last sign-in is older
-  than `--stale-days` (stale), or has no recorded last sign-in (never signed in) |
-| ID004 | critical | Entra privileged or Okta admin with MFA explicitly `false`, or with MFA
-  missing or null (unknown, fails closed) |
+| ID003 | medium | Entra/Okta/Crowd (not disabled or pending): stale or never signed in |
+| ID004 | critical | Entra privileged or Okta admin: MFA `false`, or missing or null (unknown) |
 | ID005 | medium | Several records in one export share a normalized email (duplicate identity) |
 | SIG001 | high | At least `--mass-threshold` distinct repos off-hours in one UTC day |
 | SIG002 | critical | Bitbucket activity after a recent leave date, up to `--now` |
@@ -372,7 +370,9 @@ the MFA field from an export cannot hide the finding:
 The evidence also holds the raw privilege flag and MFA field, for example
 `{"entra.isPrivileged": true, "entra.mfaRegistered": null, "mfa": "unknown"}`. ID004 does not
 skip disabled privileged or admin accounts, for explicit `false` or for unknown MFA. A
-non-privileged account with unknown MFA gives no finding. The run details field `mfa_unknown`
+non-privileged account with unknown MFA gives no finding. A missing or null privilege flag
+(Entra `isPrivileged`, Okta `isAdmin`) counts as not privileged, is not reported, and so is not
+covered by the fail-closed MFA rule. The run details field `mfa_unknown`
 counts the privileged or admin records with unknown MFA. No new rule id is added (ID006 is
 planned for the dormant privileged rule). Before v0.3, a missing or null MFA field was falsy
 and fired critical ID004 with the reason `Privileged account without MFA`.

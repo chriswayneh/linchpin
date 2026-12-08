@@ -97,7 +97,9 @@ Missing values must not be read as a confirmed problem.
   and admin accounts, with the reason `Privileged account: MFA status unknown` and evidence
   such as `{"entra.mfaRegistered": null, "mfa": "unknown"}`. So an export that drops the MFA
   field cannot hide a critical finding. Non-privileged accounts with unknown MFA give no
-  finding. ID004 does not skip disabled privileged or admin accounts, as before. These records
+  finding. A missing or null privilege flag (Entra `isPrivileged`, Okta `isAdmin`) counts as
+  not privileged, is not reported, and so is not covered by the fail-closed MFA rule. ID004
+  does not skip disabled privileged or admin accounts, as before. These records
   are also counted in the run details as `mfa_unknown`. No new rule id is added (ID006 is
   planned for the dormant privileged rule).
 - **ID003 (stale login)** labels two cases separately, both with rule id ID003 and medium
