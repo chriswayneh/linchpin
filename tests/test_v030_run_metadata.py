@@ -179,13 +179,15 @@ def test_demo_is_complete(capsys):
     assert json.loads(out)["incomplete"] is False
 
 
-def test_dangling_symlink_export_counts_as_missing(tmp_path, capsys):
+def test_dangling_symlink_export_is_an_error_not_missing(tmp_path, capsys):
+    # Review follow-up: a dangling symlink is present but broken, so it is a load error
+    # (exit 2), not a missing source. See tests/test_v030_loader_presence.py.
     write_exports(tmp_path, providers=("entra", "okta", "bitbucket"))
     (tmp_path / "crowd.json").symlink_to(tmp_path / "nowhere.json")
     code, out, err = run(capsys, "identity", "--data", str(tmp_path), "--format", "json")
-    assert code == 0
-    assert json.loads(out)["missing_sources"] == ["crowd"]
-    assert "crowd.json" in err
+    assert code == 2
+    assert out == ""
+    assert "crowd.json: broken symlink" in err
 
 
 # ---- table ----------------------------------------------------------------------------

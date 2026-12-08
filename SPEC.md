@@ -22,7 +22,9 @@ and flag identity-hygiene and insider-risk signals for IAM / security teams.
 `--demo` (seeded fake data) or `--data DIR` containing `entra.json`, `okta.json`,
 `crowd.json`, `bitbucket.json`. Users are correlated by normalized email. A missing export
 file is treated as empty and makes the run incomplete (a stderr warning and `incomplete` in
-the output); it is not an error.
+the output); it is not an error. Only an absent directory entry counts as missing. An export
+that is present but unreachable is a load error (exit 2): a dangling symlink, a symlink loop,
+or permission denied.
 
 ## Outputs
 `--format table` (default), `json`, `csv`, `markdown` (summary counts plus a findings table,
@@ -33,11 +35,14 @@ Every format begins with run details: `schema_version` (2 since v0.3.0), `tool_v
 UTC time), `incomplete` with `missing_sources`, and `sources` (provider, file name, SHA-256 of
 each source read; for `--demo`, of the generated source's canonical JSON). JSON output schema 2
 is an object with these fields and a `findings` list; schema 1 (v0.1.x, v0.2.x) was the bare
-findings list. CSV puts the run details on `#` comment lines before the header.
+findings list. CSV puts the run details on `#` comment lines before the header. To read the
+CSV findings, skip those lines, e.g. `pandas.read_csv(path, comment='#')`, or delete the `#`
+rows in a spreadsheet.
 
 ## Exit codes
 - `0`: success, with or without findings, including incomplete runs with missing export files
   (finding-based gating is planned for v0.6).
 - `2`: usage errors (bad arguments or flag values, invalid or too early `--now`) and load errors
-  (unreadable, oversized or malformed exports).
+  (unreadable or unreachable exports, including dangling symlinks and symlink loops, oversized
+  or malformed exports).
 - `1`: only on an unexpected crash (uncaught exception); never returned on purpose.

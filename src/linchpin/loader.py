@@ -87,7 +87,7 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     missing: list[str] = []
     for key, fname in FILES.items():
         path = base / fname
-        if not path.exists():
+        if not _export_present(path):
             data[key] = {"users": [], "events": []} if key == "bitbucket" else []
             missing.append(key)
             continue
@@ -126,6 +126,31 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     for fname, section, entries in sections:
         _validate_entries(fname, section, entries)
     return data, LoadedSources(tuple(read), tuple(missing))
+
+
+def _export_present(path: Path) -> bool:
+    """True if the export exists, False only if its directory entry is absent (ENOENT).
+
+    os.lstat does not follow symlinks, so a dangling symlink or a symlink loop still has a
+    directory entry. If the entry is a symlink, os.stat follows it: a dangling target (ENOENT)
+    is reported as a broken symlink and a loop as ELOOP. Any error other than ENOENT on the
+    entry itself (permission denied, I/O error) is a LoadError too, so an export that exists but
+    cannot be reached is never reported as missing.
+    """
+    try:
+        entry = os.lstat(path)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        raise LoadError(f"{path}: cannot access ({exc.strerror or exc})") from exc
+    if stat.S_ISLNK(entry.st_mode):
+        try:
+            os.stat(path)
+        except FileNotFoundError as exc:
+            raise LoadError(f"{path}: broken symlink (target does not exist)") from exc
+        except OSError as exc:
+            raise LoadError(f"{path}: cannot access ({exc.strerror or exc})") from exc
+    return True
 
 
 def _read_capped(path: Path) -> bytes:

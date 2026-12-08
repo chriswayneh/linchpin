@@ -209,11 +209,15 @@ def test_version_021_docs():
     assert "fires if any of them is" in readme and "incomplete" in readme
     assert "release-v0.2.1-blue" in readme and "releases/tag/v0.2.1" in readme
     assert "release-v0.2.0" not in readme and "releases/tag/v0.2.0" not in readme
-    # The sample is now from the unreleased v0.3.0 tree (it shows the v0.3 run details).
-    assert "Real output from the unreleased v0.3.0 development tree" in readme
-    assert "Real output from v0.2.0" not in readme
-    assert "linchpin.git@v0.2.1" in readme and "linchpin.git@v0.2.0" not in readme
-    assert "linchpin.git@main" not in readme
+    # The @v0.2.1 install keeps the v0.2.1 sample; the v0.3 sample is in its own section
+    # labeled "Unreleased v0.3.0 (main)" with an install-from-main line.
+    try_it = readme.split("### Try it\n")[1].split("### Unreleased v0.3.0 (main)\n")[0]
+    v030 = readme.split("### Unreleased v0.3.0 (main)\n")[1].split("### Install\n")[0]
+    assert "linchpin.git@v0.2.1" in try_it and "Real output from v0.2.1." in try_it
+    assert "Run details" not in try_it and "git@main" not in try_it
+    assert "linchpin.git@main" in v030 and "Real output from unreleased v0.3.0 (main)" in v030
+    assert "Run details" in v030
+    assert "Real output from v0.2.0" not in readme and "linchpin.git@v0.2.0" not in readme
     assert "used_for_matching" not in readme and "`first_index`" in readme
     assert "informational" in readme
     roadmap = (root / "ROADMAP.md").read_text()

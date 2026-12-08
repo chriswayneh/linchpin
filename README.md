@@ -33,9 +33,51 @@ linchpin identity --demo
 linchpin signals --demo
 ```
 
-Real output from the unreleased v0.3.0 development tree (tool version 0.2.1 until release).
+Real output from v0.2.1.
 Every row is shown; the REASON column and the per-finding evidence lines are omitted to fit
 the page (use `--format json` to see the evidence):
+
+```text
+$ linchpin identity --demo
+RULE_ID  SEVERITY  USER                          SOURCE
+-------  --------  ----------------------------  ---------
+ID004    critical  hugo.evans@example.com        okta
+ID004    critical  isla.hughes@example.com       entra
+ID001    high      contractor.old@example.com    bitbucket
+ID001    high      svc.legacy-build@example.com  crowd
+ID002    high      ben.adams@example.com         bitbucket
+ID002    high      ben.adams@example.com         crowd
+ID002    high      dev.adams@example.com         bitbucket
+ID002    high      dev.adams@example.com         crowd
+ID002    high      hugo.adams@example.com        bitbucket
+ID002    high      hugo.adams@example.com        crowd
+ID003    medium    dev.chen@example.com          crowd
+ID003    medium    sam.nguyen@example.com        okta
+ID005    medium    hugo.adams@example.com        okta
+13 finding(s).
+
+$ linchpin signals --demo
+RULE_ID  SEVERITY  USER                      SOURCE
+-------  --------  ------------------------  ---------
+SIG002   critical  ben.adams@example.com     bitbucket
+SIG001   high      chloe.garcia@example.com  bitbucket
+2 finding(s).
+```
+
+`--demo` uses seeded fake users on `example.com` across all four sources, so no tenant or
+export is needed. The same seed always gives the same output.
+
+### Unreleased v0.3.0 (main)
+This branch has the unreleased v0.3.0 work. Its output starts with a **Run details** block
+(output schema 2); see [Output formats](#output-formats).
+
+```bash
+pip install git+https://github.com/chriswayneh/linchpin.git@main
+linchpin identity --demo
+linchpin signals --demo
+```
+
+Real output from unreleased v0.3.0 (main), trimmed the same way:
 
 ```text
 $ linchpin identity --demo
@@ -85,9 +127,6 @@ SIG002   critical  ben.adams@example.com     bitbucket
 SIG001   high      chloe.garcia@example.com  bitbucket
 2 finding(s).
 ```
-
-`--demo` uses seeded fake users on `example.com` across all four sources, so no tenant or
-export is needed. The same seed always gives the same output.
 
 ### Install
 ```bash
@@ -168,9 +207,13 @@ time.
 With `--data DIR`, missing files are treated as empty, so results for that source are
 incomplete. linchpin then prints one warning on stderr
 (`linchpin: warning: incomplete run: missing export file(s): ...`) and marks the run
-`incomplete` in every output format, listing the missing sources. The exit code stays 0. Users
-are correlated by normalized
-(trimmed, lowercased) email: Entra `mail`, else `userPrincipalName`; Okta `email`, else `login`.
+`incomplete` in every output format, listing the missing sources. The exit code stays 0.
+"Missing" means the directory entry does not exist. An export that is present but cannot be
+reached is a load error (exit 2) instead: a dangling symlink (`broken symlink (target does not
+exist)`), a symlink loop, or permission denied (`cannot access (...)`).
+
+Users are correlated by normalized (trimmed, lowercased) email: Entra `mail`, else
+`userPrincipalName`; Okta `email`, else `login`.
 Times are evaluated in UTC.
 
 **Duplicate identities:** if several records in one export normalize to the same email, ID005
@@ -202,7 +245,9 @@ by rule, then a findings table. Every format starts with a **Run details** block
 
 Placement per format: table output prints a `Run details` block before the findings table;
 Markdown has a `## Run details` section before `## Summary`; CSV starts with `#` comment lines
-before the header row (skip lines starting with `#` to read the findings); JSON is an object
+before the header row. To read the CSV findings, skip those lines: in pandas use
+`pandas.read_csv(path, comment='#')`; in Python's `csv` module filter out rows whose first
+field starts with `#`; in a spreadsheet, delete the rows that start with `#`. JSON is an object
 (output schema 2) with `schema_version`, `tool_version`, `run_time`, `incomplete`,
 `missing_sources`, `sources` and `findings`, where `findings` is the list that v0.2.x printed
 as the whole document.
