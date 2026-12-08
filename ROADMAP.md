@@ -20,8 +20,9 @@ warning when an expected export file is missing. Missing data is labeled as unkn
 than as a confirmed problem: ID004 fails closed for privileged or admin accounts with unknown
 MFA (critical, reason `Privileged account: MFA status unknown`), and ID003 labels never signed
 in separately from stale.
-Parsers for native export formats (Entra Graph JSON, Okta CSV/API JSON, Crowd XML/CSV,
-Bitbucket audit log), schema validation, clear parse errors.
+Entra Graph exports are parsed from saved files (users and the MFA registration report;
+no network). Still planned: parsers for Okta CSV/API JSON, Crowd XML/CSV and the Bitbucket
+audit log, schema validation, clear parse errors.
 
 ## v0.4: Correlation
 Alias/UPN matching beyond email, manual mapping file, confidence scores on joins.
@@ -48,6 +49,6 @@ packaging, signed releases.
 Stable rule ids and output schema, semantic versioning guarantees, PyPI release.
 
 ## Known limitations
-- Only linchpin's own JSON input layout is accepted; native provider export formats arrive in
-  v0.3.
+- Entra accepts Microsoft Graph exports as well as linchpin's own JSON layout; Okta, Crowd and
+  Bitbucket accept only linchpin's own JSON layout until their parsers arrive in v0.3.
 - Users are correlated by email only (Entra `mail`/UPN, Okta `email`/`login`).

@@ -1,0 +1,104 @@
+{
+  "@odata.context": "https://graph.microsoft.com/v1.0/$metadata#reports/authenticationMethods/userRegistrationDetails",
+  "@odata.nextLink": "https://graph.microsoft.com/v1.0/reports/authenticationMethods/userRegistrationDetails?$skiptoken=FICTIONAL-PAGE-2",
+  "value": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "userPrincipalName": "alice.admin@example.com",
+      "userDisplayName": "Alice Admin",
+      "isAdmin": true,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": true,
+      "isMfaCapable": true,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [
+        "microsoftAuthenticatorPush"
+      ],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [
+        "push"
+      ],
+      "userPreferredMethodForSecondaryAuthentication": "push",
+      "userType": "member"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "userPrincipalName": "bob.admin@example.com",
+      "userDisplayName": "Bob Admin",
+      "isAdmin": true,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": false,
+      "isMfaCapable": false,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [],
+      "userPreferredMethodForSecondaryAuthentication": "",
+      "userType": "member"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "userPrincipalName": "dave.stale@example.com",
+      "userDisplayName": "Dave Stale",
+      "isAdmin": false,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": false,
+      "isMfaCapable": false,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [],
+      "userPreferredMethodForSecondaryAuthentication": "",
+      "userType": "member"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "userPrincipalName": "erin.never@example.com",
+      "userDisplayName": "Erin Never",
+      "isAdmin": false,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": false,
+      "isMfaCapable": false,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [],
+      "userPreferredMethodForSecondaryAuthentication": "",
+      "userType": "member"
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000008",
+      "userPrincipalName": "grace.dup@example.com",
+      "userDisplayName": "Grace Dup",
+      "isAdmin": false,
+      "isSsprRegistered": false,
+      "isSsprEnabled": false,
+      "isSsprCapable": false,
+      "isMfaRegistered": true,
+      "isMfaCapable": true,
+      "isPasswordlessCapable": false,
+      "lastUpdatedDateTime": "2026-11-30T00:00:00.1234567Z",
+      "methodsRegistered": [
+        "microsoftAuthenticatorPush"
+      ],
+      "isSystemPreferredAuthenticationMethodEnabled": true,
+      "systemPreferredAuthenticationMethods": [
+        "push"
+      ],
+      "userPreferredMethodForSecondaryAuthentication": "push",
+      "userType": "member"
+    }
+  ]
+}

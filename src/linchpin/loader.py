@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import stat
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import entra
+from .errors import LoadError as LoadError
 from .models import first_control_char, parse_ts
 
 FILES = {
@@ -72,10 +75,6 @@ TIMESTAMP_FIELDS: dict[str, tuple[str, ...]] = {
 MAX_FILE_BYTES = 200 * 1024 * 1024  # refuse exports over 200 MB before reading them
 
 
-class LoadError(Exception):
-    """Raised when an export is missing or malformed."""
-
-
 @dataclass(frozen=True)
 class LoadedSources:
     """Which export files were read (provider, file name, SHA-256 of the bytes read) and
@@ -83,6 +82,8 @@ class LoadedSources:
 
     read: tuple[tuple[str, str, str], ...]
     missing: tuple[str, ...]
+    # Warnings about gaps in a Graph Entra export (printed by ``identity``); see entra.join.
+    notes: tuple[str, ...] = ()
 
 
 def load_dir(directory: str | Path) -> dict[str, Any]:
@@ -96,7 +97,17 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     data: dict[str, Any] = {}
     read: list[tuple[str, str, str]] = []
     missing: list[str] = []
+    notes: tuple[str, ...] = ()
     for key, fname in FILES.items():
+        if key == "entra":
+            records, notes, entra_read = _load_entra(base)
+            if entra_read is None:
+                data[key] = []
+                missing.append(key)
+            else:
+                data[key] = records
+                read.extend(entra_read)
+            continue
         path = base / fname
         if not _export_present(path):
             data[key] = {"users": [], "events": []} if key == "bitbucket" else []
@@ -104,18 +115,7 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
             continue
         raw = _read_capped(path)
         read.append((key, fname, hashlib.sha256(raw).hexdigest()))
-        try:
-            data[key] = json.loads(raw.decode("utf-8"))
-        except UnicodeDecodeError as exc:
-            raise LoadError(f"{path}: not valid UTF-8 (byte offset {exc.start})") from exc
-        except UnicodeError as exc:
-            raise LoadError(f"{path}: not valid UTF-8 ({exc})") from exc
-        except RecursionError as exc:
-            raise LoadError(f"{path}: JSON is nested too deeply") from exc
-        except json.JSONDecodeError as exc:
-            raise LoadError(f"{path}: invalid JSON ({exc.msg} at line {exc.lineno})") from exc
-        except ValueError as exc:  # e.g. integer literal over the int max-str-digits limit
-            raise LoadError(f"{path}: invalid JSON value ({exc})") from exc
+        data[key] = _decode_json(path, raw)
     bb = data["bitbucket"]
     if not isinstance(bb, dict):
         raise LoadError("bitbucket.json must be an object with 'users' and 'events'")
@@ -124,7 +124,7 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     for key in ("users", "events"):
         if not isinstance(bb[key], list):
             raise LoadError(f"bitbucket.json: '{key}' must be a JSON array")
-    for key in ("entra", "okta", "crowd"):
+    for key in ("okta", "crowd"):
         if not isinstance(data[key], list):
             raise LoadError(f"{FILES[key]} must be a JSON array")
     sections = [
@@ -136,7 +136,115 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     ]
     for fname, section, entries in sections:
         _validate_entries(fname, section, entries)
-    return data, LoadedSources(tuple(read), tuple(missing))
+    return data, LoadedSources(tuple(read), tuple(missing), notes)
+
+
+def _decode_json(path: Path, raw: bytes) -> Any:
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise LoadError(f"{path}: not valid UTF-8 (byte offset {exc.start})") from exc
+    except UnicodeError as exc:
+        raise LoadError(f"{path}: not valid UTF-8 ({exc})") from exc
+    except RecursionError as exc:
+        raise LoadError(f"{path}: JSON is nested too deeply") from exc
+    except json.JSONDecodeError as exc:
+        raise LoadError(f"{path}: invalid JSON ({exc.msg} at line {exc.lineno})") from exc
+    except ValueError as exc:  # e.g. integer literal over the int max-str-digits limit
+        raise LoadError(f"{path}: invalid JSON value ({exc})") from exc
+
+
+# Entra Graph exports: entra.json plus extra pages (entra-users-*.json) and the MFA registration
+# report (entra-mfa.json plus entra-mfa-*.json). Extra names are strictly matched.
+MAX_ENTRA_FILES = 100
+_EXTRA_PREFIXES = ("entra-users-", "entra-mfa-")
+_EXTRA_NAME = re.compile(r"^entra-(users|mfa)-[A-Za-z0-9._-]{1,64}\.json$")
+
+
+def _entra_file_names(base: Path) -> tuple[list[str], list[str]]:
+    """(users files, MFA report files) present in ``base``, in read order.
+
+    ``entra.json`` and ``entra-mfa.json`` come first when present, then sorted extra pages. A
+    name that starts like an extra page but has other characters is a load error; other names are
+    ignored.
+    """
+    try:
+        listing = sorted(os.listdir(base))
+    except OSError as exc:
+        raise LoadError(f"{base}: cannot list directory ({exc.strerror or exc})") from exc
+    users: list[str] = []
+    mfa: list[str] = []
+    for name in listing:
+        if not (name.startswith(_EXTRA_PREFIXES) and name.endswith(".json")):
+            continue
+        if not _EXTRA_NAME.match(name):
+            raise LoadError(
+                f"{base}: unsupported file name {name!r}: use entra-users-<name>.json or "
+                "entra-mfa-<name>.json with letters, digits, '.', '_' and '-' only"
+            )
+        _export_present(base / name)  # a dangling symlink or loop is a load error
+        (users if name.startswith("entra-users-") else mfa).append(name)
+    first_users = [n for n in ("entra.json",) if _export_present(base / n)]
+    first_mfa = [n for n in ("entra-mfa.json",) if _export_present(base / n)]
+    return first_users + users, first_mfa + mfa
+
+
+def _load_entra(
+    base: Path,
+) -> tuple[list[dict[str, Any]], tuple[str, ...], list[tuple[str, str, str]] | None]:
+    """Read every Entra file: (records, warnings, files read) or files read None if none exist.
+
+    The simple array format (entra.json as a JSON array) is returned as is. Graph envelopes are
+    parsed, validated and joined by ``entra.join``. Every file is read through ``_read_capped``
+    and hashed; together they may not exceed MAX_FILE_BYTES.
+    """
+    user_files, mfa_files = _entra_file_names(base)
+    if not user_files and not mfa_files:
+        return [], (), None
+    if len(user_files) + len(mfa_files) > MAX_ENTRA_FILES:
+        raise LoadError(
+            f"{base}: too many Entra export files (more than {MAX_ENTRA_FILES}): "
+            "entra.json, entra-users-*.json, entra-mfa.json and entra-mfa-*.json"
+        )
+    read: list[tuple[str, str, str]] = []
+    total = 0
+    docs: dict[str, Any] = {}
+    for fname in user_files + mfa_files:
+        raw = _read_capped(base / fname)
+        total += len(raw)
+        if total > MAX_FILE_BYTES:
+            raise LoadError(
+                f"{base / fname}: Entra export files together are over the "
+                f"{MAX_FILE_BYTES} byte limit"
+            )
+        read.append(("entra", fname, hashlib.sha256(raw).hexdigest()))
+        docs[fname] = _decode_json(base / fname, raw)
+    if isinstance(docs.get("entra.json"), list):
+        others = [f for f in user_files + mfa_files if f != "entra.json"]
+        if others:
+            raise LoadError(
+                "entra.json is the simple array format and cannot be combined with "
+                + ", ".join(others)
+                + ": use Graph envelopes for all Entra files, or only the simple entra.json"
+            )
+        entra.check_simple_array("entra.json", docs["entra.json"])
+        return docs["entra.json"], (), read
+    users_pages = [entra.parse_envelope(f, docs[f]) for f in user_files]
+    report_pages = [entra.parse_envelope(f, docs[f]) for f in mfa_files]
+    users: list[entra.GraphUser] = []
+    for fname, page in zip(user_files, users_pages, strict=True):
+        users += entra.parse_users(fname, page.rows)
+    registration: list[entra.RegistrationRow] = []
+    for fname, page in zip(mfa_files, report_pages, strict=True):
+        registration += entra.parse_registration(fname, page.rows)
+    records, notes = entra.join(
+        users,
+        registration,
+        have_report=bool(mfa_files),
+        users_pages=users_pages,
+        report_pages=report_pages,
+    )
+    return records, notes, read
 
 
 def _export_present(path: Path) -> bool:

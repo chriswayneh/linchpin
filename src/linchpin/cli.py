@@ -82,6 +82,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 data = generate(seed=args.seed, users=args.users, now=now)
                 sources: tuple[SourceInfo, ...] = demo_sources(data)
                 missing: tuple[str, ...] = ()
+                notes: tuple[str, ...] = ()
             except OverflowError:
                 # Demo data is dated up to ~200 days before --now; any offset that falls
                 # outside datetime's range is reported as a bad --now (exit 2).
@@ -91,6 +92,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             data, loaded = load_dir_with_sources(args.data)
             sources = tuple(SourceInfo(*entry) for entry in loaded.read)
             missing = loaded.missing
+            notes = loaded.notes
     except LoadError as exc:
         print(f"linchpin: error: {exc}", file=sys.stderr)
         return 2
@@ -119,6 +121,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             + "; results for those sources are empty, not clean",
             file=sys.stderr,
         )
+    if args.command == "identity":
+        # Gaps in a Graph Entra export that change what ID003 and ID004 can see.
+        for note in notes:
+            print(f"linchpin: warning: {note}", file=sys.stderr)
     if run.unknown_okta_statuses:
         message = (
             "linchpin: warning: unrecognized Okta status value(s): "

@@ -20,6 +20,19 @@ All notable changes to this project are documented here. Format follows
   `-` or `@`, it is prefixed with `'` (formula guard).
 
 ### Added
+- Real Entra exports: `entra.json` may now be Microsoft Graph output saved to files, the
+  `GET /users` envelope (`entra.json` plus `entra-users-<name>.json` pages) and the
+  `reports/authenticationMethods/userRegistrationDetails` report (`entra-mfa.json` plus
+  `entra-mfa-<name>.json` pages). The simple array format keeps working. Detection is strict:
+  mixed or invalid shapes, unexpected keys, wrong types, bad timestamps, unsupported file names
+  and more than 100 Entra files are load errors (exit 2). No network calls are made and
+  `@odata.nextLink` is never followed. Users join report rows on `id`, else
+  `userPrincipalName`, case-insensitively. `isMfaRegistered` sets `mfaRegistered` and the
+  report's `isAdmin` sets `isPrivileged`. The last sign-in is `signInActivity.lastSuccessfulSignInDateTime` when present, else the later of `lastSignInDateTime` and
+  `lastNonInteractiveSignInDateTime`; null is never signed in. A user missing from the report
+  has unknown MFA and privilege. `identity` prints stderr warnings for gaps (no report, users
+  missing from it, report rows with no user, no `signInActivity`, an unfinished page chain).
+  Every Entra file is listed in `sources` with its SHA-256. Output schema stays 2.
 - Run details in every output format: `schema_version` (2), `tool_version`, `run_time`,
   `incomplete`, `missing_sources`, and `sources` (provider, file name and SHA-256 for each
   source read). `run_time` is the reference time the rules used (`--now`, else the demo epoch,

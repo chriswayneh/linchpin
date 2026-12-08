@@ -26,6 +26,20 @@ the output); it is not an error. Only an absent directory entry counts as missin
 that is present but unreachable is a load error (exit 2): a dangling symlink, a symlink loop,
 or permission denied.
 
+`entra.json` is either the simple array or Microsoft Graph output saved to files (no network
+calls, `@odata.nextLink` is never followed): `GET /users` pages in `entra.json` and
+`entra-users-<name>.json`, and the `reports/authenticationMethods/userRegistrationDetails`
+report in `entra-mfa.json` and `entra-mfa-<name>.json`. Each file is the Graph
+`{"value": [...]}` envelope. Shape detection is strict and mixed or invalid shapes are load
+errors (exit 2). Users join report rows on `id`, else `userPrincipalName`, case-insensitively.
+Mapping: `mfaRegistered` from `isMfaRegistered`, `isPrivileged` from `isAdmin` (the report's
+"has an admin role in the tenant"; nothing else sets it), `lastSignInDateTime` from
+`signInActivity.lastSuccessfulSignInDateTime` when present, else the later of
+`lastSignInDateTime` and `lastNonInteractiveSignInDateTime`; a null value is never signed in. A
+user missing from the report has unknown MFA and unknown privilege (not privileged, so ID004
+does not evaluate it); the CLI warns on stderr. Every file is read with the same safety checks
+and listed in `sources` with its SHA-256. See the README for the full rules.
+
 ## Outputs
 `--format table` (default), `json`, `csv`, `markdown` (summary counts plus a findings table,
 escaped so exported values cannot inject HTML, links or table breaks).

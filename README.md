@@ -228,6 +228,68 @@ whatever the file order; its evidence lists every disabled value, deduplicated a
 example `"okta.status": ["DEPROVISIONED", "SUSPENDED"]`). Findings are labeled with the
 identifier the source correlates on (Entra `mail`/`userPrincipalName`, Okta `email`/`login`).
 
+#### Entra exports from Microsoft Graph
+
+`entra.json` can be the simple array linchpin always accepted, or the output of Microsoft
+Graph saved to files. linchpin only reads files you already exported: it makes no network
+calls and never follows `@odata.nextLink`. Save each response exactly as Graph returned it,
+the whole `{"value": [...]}` envelope, not just the array. Put these files in `--data DIR`:
+
+| File | Graph request it holds |
+| --- | --- |
+| `entra.json` | `GET /users?$select=id,userPrincipalName,mail,accountEnabled,signInActivity` |
+| `entra-users-<name>.json` | more pages of the same request (`<name>`: letters, digits `._-`) |
+| `entra-mfa.json` | `GET /reports/authenticationMethods/userRegistrationDetails` |
+| `entra-mfa-<name>.json` | more pages of the report |
+
+Pages are read in this order: `entra.json`, then `entra-users-*.json` sorted by name (same for
+the report). One page is enough when there is no `@odata.nextLink`. The shape is detected from
+the content: a row of the other shape, a simple-format field (`mfaRegistered`, `isPrivileged`,
+`lastSignInDateTime`) in a Graph row, a Graph field (`signInActivity`, `isMfaRegistered`) in a
+simple array, a simple array combined with other Entra files, an unexpected top-level key, a
+non-string value, an invalid timestamp, a control character, more than 100 Entra files, or Entra
+files over the 200 MB read limit together are load errors (exit 2). A file
+name that starts `entra-users-` or `entra-mfa-` but is not of the form above is also an error.
+Users and report rows are joined case-insensitively on `id`; only when the user or the row has
+no `id` does `userPrincipalName` decide. Two different ids are never joined.
+
+| Internal field | Taken from |
+| --- | --- |
+| `userPrincipalName`, `mail` | users: `userPrincipalName`, `mail` (match key: `mail`, else UPN) |
+| `accountEnabled` | users: `accountEnabled` |
+| `lastSignInDateTime` | users: `signInActivity`, see below; `null` means never signed in |
+| `mfaRegistered` | report: `isMfaRegistered` (missing from the report: unknown) |
+| `isPrivileged` | report: `isAdmin` (missing from the report: unknown, not privileged) |
+
+- **What sets privileged:** only the report's `isAdmin`, which Microsoft documents as "the user
+  has an admin role in the tenant". There is no separate privileged flag in Graph. Any
+  admin role counts, so ID004 may cover more accounts than you consider privileged.
+- **Last sign-in:** if `lastSuccessfulSignInDateTime` is present it is used, because it is the
+  last successful sign-in, interactive or not, and `lastSignInDateTime` and
+  `lastNonInteractiveSignInDateTime` also record failed attempts, which do not show an account
+  is in use. `null` there means no recorded successful sign-in. Microsoft added the field on
+  1 December 2023 and did not backfill it, so a user whose last sign-in is older shows as never
+  signed in. If the field is absent (older exports), the later of the other two is used.
+  `signInActivity` needs Entra ID P1 or P2 and the `AuditLog.Read.All` permission.
+- **MFA:** `isMfaRegistered` is used, not `isMfaCapable` (which also depends on policy). A user
+  missing from the report has unknown MFA and unknown privilege, so ID004 cannot evaluate it:
+  linchpin prints a stderr warning with the count. Microsoft documents that the report does
+  not cover disabled users. If several report rows match one user, the conservative value is
+  kept: any `false` MFA, any `true` admin.
+- **Report rows with no user** are kept as Entra records with no sign-in data (so ID003 reports
+  them as never signed in) and a warning is printed. Without `entra-mfa.json`, or when no user
+  has `signInActivity`, or when every page still has an `@odata.nextLink`, a warning says so.
+  These warnings go to stderr for `identity` only and are not part of the run details.
+- **Guests:** a B2B guest `userPrincipalName` such as
+  `henry_partner.example.com#EXT#@tenant.onmicrosoft.com` is kept as it is; the real address is
+  in `mail`, which is what correlation uses.
+- **Timestamps:** Graph may return seven fractional digits; they are cut to microseconds.
+
+References (Microsoft Learn, `learn.microsoft.com/en-us/graph/`): `api/resources/user`,
+`api/resources/signinactivity`, `api/resources/userregistrationdetails`,
+`api/authenticationmethodsroot-list-userregistrationdetails` and `paging`.
+The fictional example in `tests/fixtures/entra_graph/` shows every file.
+
 #### Output formats
 
 `table` (default), `json`, `csv`, and `markdown`: a report with summary counts by severity and
@@ -413,7 +475,7 @@ flowchart LR
     files[("Export files<br/>entra, okta, crowd,<br/>bitbucket .json")] --> loader
     cli -->|"--data DIR"| loader
     cli -->|"--demo"| demo
-    loader["loader.py<br/>regular file, 200 MB cap, UTF-8 JSON,<br/>type + control-char checks"]
+    loader["loader.py<br/>file, 200 MB cap,<br/>JSON, Entra Graph,<br/>type, control checks"]
     demo["demo.py<br/>seeded fake exports"]
     loader --> data(("exports dict"))
     demo --> data
@@ -430,8 +492,10 @@ flowchart LR
 
 | Module | Role | Imports (linchpin modules) |
 |---|---|---|
-| `cli.py` | Arguments, `--now` checks, runs commands, exit codes | the other six |
-| `loader.py` | Reads and validates `--data` exports | `models` |
+| `cli.py` | Arguments, `--now` checks, runs commands, exit codes | the other modules |
+| `loader.py` | Reads and validates `--data` exports | `entra`, `errors`, `models` |
+| `entra.py` | Parses and joins Microsoft Graph Entra exports (files only) | `errors`, `models` |
+| `errors.py` | `LoadError`, the exception for a bad or missing export | (none) |
 | `demo.py` | Generates deterministic fake exports | (none) |
 | `models.py` | `Finding`, timestamp and email normalization, control-character helpers | (none) |
 | `rules.py` | The seven detection rules | `models` |
@@ -467,7 +531,8 @@ See [SECURITY.md](SECURITY.md) for supported versions and how to report a vulner
   categories.
 - **Bounded reads:** each export must be a regular file (`is_file()`), so directories and
   devices such as a symlink to `/dev/zero` are refused. At most 200 MB + 1 byte is read, so
-  the cap does not trust `st_size`.
+  the cap does not trust `st_size`. The Entra Graph files share one 200 MB cap, at most 100
+  files, and each is hashed into the run details.
 - **CSV formula guard:** cells whose first non-whitespace character is `=`, `+`, `-` or `@` are
   prefixed with `'`.
 - **Read-only:** no network calls and no writes; output goes to stdout only.
