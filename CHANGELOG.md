@@ -25,6 +25,14 @@ All notable changes to this project are documented here. Format follows
 
 ### Changed
 - Table and Markdown output show a run-details block first (see Added).
+- Okta statuses: ID002 now fires only for the disabled statuses `SUSPENDED` and
+  `DEPROVISIONED`. The live statuses `PASSWORD_EXPIRED`, `LOCKED_OUT` and `RECOVERY`, the
+  not-yet-active statuses `STAGED` and `PROVISIONED`, and unknown values no longer count as
+  disabled in Okta (v0.2.x: any non-null status other than `ACTIVE`). ID002 evidence lists only
+  disabled statuses. ID003 (stale login) now also checks `PASSWORD_EXPIRED`, `LOCKED_OUT`,
+  `RECOVERY` and unknown values; it still skips `STAGED`, `PROVISIONED`, `SUSPENDED` and
+  `DEPROVISIONED`. Demo: `identity --demo` reports 11 findings (was 13); the two ID002 findings
+  for the STAGED duplicate `hugo.adams` are gone, and ID005 still reports the duplicate.
 
 ### Fixed
 - An export that is present but unreachable is no longer reported as missing with exit 0. A

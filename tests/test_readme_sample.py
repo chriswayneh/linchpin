@@ -65,11 +65,40 @@ def test_v030_readme_sample_matches_real_output(command, capsys):
     assert block == trimmed(real_output(command, capsys))
 
 
+V021_SAMPLES = {
+    "linchpin identity --demo": [
+        "RULE_ID  SEVERITY  USER                          SOURCE",
+        "-------  --------  ----------------------------  ---------",
+        "ID004    critical  hugo.evans@example.com        okta",
+        "ID004    critical  isla.hughes@example.com       entra",
+        "ID001    high      contractor.old@example.com    bitbucket",
+        "ID001    high      svc.legacy-build@example.com  crowd",
+        "ID002    high      ben.adams@example.com         bitbucket",
+        "ID002    high      ben.adams@example.com         crowd",
+        "ID002    high      dev.adams@example.com         bitbucket",
+        "ID002    high      dev.adams@example.com         crowd",
+        "ID002    high      hugo.adams@example.com        bitbucket",
+        "ID002    high      hugo.adams@example.com        crowd",
+        "ID003    medium    dev.chen@example.com          crowd",
+        "ID003    medium    sam.nguyen@example.com        okta",
+        "ID005    medium    hugo.adams@example.com        okta",
+        "13 finding(s).",
+    ],
+    "linchpin signals --demo": [
+        "RULE_ID  SEVERITY  USER                      SOURCE",
+        "-------  --------  ------------------------  ---------",
+        "SIG002   critical  ben.adams@example.com     bitbucket",
+        "SIG001   high      chloe.garcia@example.com  bitbucket",
+        "2 finding(s).",
+    ],
+}
+
+
 @pytest.mark.parametrize("command", COMMANDS)
-def test_v021_readme_sample_matches_real_output_without_run_details(command, capsys):
-    # v0.2.1 output is the current findings table without the v0.3 run-details block.
+def test_v021_readme_sample_is_the_released_v021_output(command):
+    # The v0.2.1 sample under the @v0.2.1 install pin is a historical record of the released
+    # v0.2.1 output (copied from the v0.2.1 tag). Later v0.3 rule changes alter the current
+    # demo output, so it is pinned here rather than compared with the current CLI.
     block = sample_block(section("### Try it"), command)
-    assert block[0].startswith("RULE_ID")
-    lines = real_output(command, capsys).splitlines()
-    start = next(i for i, line in enumerate(lines) if line.startswith("RULE_ID"))
-    assert block == findings_only(lines[start:])
+    assert "Run details" not in block
+    assert block == V021_SAMPLES[command]

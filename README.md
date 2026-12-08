@@ -102,12 +102,10 @@ ID002    high      ben.adams@example.com         bitbucket
 ID002    high      ben.adams@example.com         crowd
 ID002    high      dev.adams@example.com         bitbucket
 ID002    high      dev.adams@example.com         crowd
-ID002    high      hugo.adams@example.com        bitbucket
-ID002    high      hugo.adams@example.com        crowd
 ID003    medium    dev.chen@example.com          crowd
 ID003    medium    sam.nguyen@example.com        okta
 ID005    medium    hugo.adams@example.com        okta
-13 finding(s).
+11 finding(s).
 
 $ linchpin signals --demo
 Run details
@@ -262,7 +260,7 @@ links or images.
 | Rule | Severity | Meaning |
 |---|---|---|
 | ID001 | high | Active Crowd/Bitbucket account with no Entra or Okta identity (orphan) |
-| ID002 | high | Disabled in Entra / non-ACTIVE in Okta but active in Crowd/Bitbucket |
+| ID002 | high | Disabled in Entra / disabled in Okta but active in Crowd/Bitbucket |
 | ID003 | medium | Active Entra/Okta/Crowd account with no login in `--stale-days` |
 | ID004 | critical | Entra privileged or Okta admin without MFA |
 | ID005 | medium | Several records in one export share a normalized email (duplicate identity) |
@@ -272,6 +270,31 @@ links or images.
 A null or missing Okta `status` or Entra `accountEnabled` is treated as unknown: it never fires
 ID002 as disabled, and the account is still checked by ID003. A null or missing Crowd `active`
 also keeps the account in ID003 (ID003 covers Entra, Okta and Crowd only).
+
+**Okta statuses.** Okta's eight documented user statuses are grouped as follows. Status values
+are matched exactly and are case-sensitive.
+
+| Okta `status` | Group | ID002 (disabled in IdP, active in app) | ID003 (stale login) |
+|---|---|---|---|
+| `ACTIVE` | Live | Counts as enabled: does not fire | Checked |
+| `PASSWORD_EXPIRED` | Live | Counts as enabled: does not fire | Checked |
+| `LOCKED_OUT` | Live | Counts as enabled: does not fire | Checked |
+| `RECOVERY` | Live | Counts as enabled: does not fire | Checked |
+| `STAGED` | Not yet active | Pending activation: does not fire | Skipped |
+| `PROVISIONED` | Not yet active | Pending activation: does not fire | Skipped |
+| `SUSPENDED` | Disabled | Fires if the app account is active | Skipped |
+| `DEPROVISIONED` | Disabled | Fires if the app account is active | Skipped |
+| null, missing or any other value | Unknown | Does not fire | Checked |
+
+- **Live:** the account can sign in, or gets access back by being unlocked (`LOCKED_OUT`),
+  finishing a password reset (`RECOVERY`) or changing an expired password (`PASSWORD_EXPIRED`).
+  These are live credentials, so ID002 does not treat them as disabled in Okta.
+- **Not yet active:** `STAGED` (created, activation not started) and `PROVISIONED` (waiting for
+  the user to finish activation). The account was never enabled and was not disabled by an
+  admin, so ID002 does not fire. ID003 skips it because a pending account is not expected to
+  have signed in.
+- **Disabled:** `SUSPENDED` (an admin suspended it; the user can't sign in) and `DEPROVISIONED`
+  (deactivated; app assignments removed and password deleted).
 
 Off-hours means a weekend, or outside 07:00-20:00 UTC. SIG002 fires only when the leave date is
 within `[now - window, now]` and the activity is after the leave date and not after `now`.

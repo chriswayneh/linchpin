@@ -238,4 +238,5 @@ def test_id002_okta_status_list_is_sorted_full_set():
     [f] = [x for x in identity_findings(d, NOW) if x.rule_id == "ID002"]
     got = f.evidence["okta.status"]
     assert got == sorted(got)
-    assert got == sorted(statuses)
+    # v0.3 Okta status mapping: only SUSPENDED and DEPROVISIONED are disabled.
+    assert got == ["DEPROVISIONED", "SUSPENDED"]

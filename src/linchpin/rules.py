@@ -137,6 +137,22 @@ def _apps(data: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
     return [row for row in out if row[1]]
 
 
+# Okta user statuses (https://help.okta.com/en-us/content/topics/users-groups-profiles/
+# usgp-end-user-states.htm), grouped by what they mean for access:
+# - live: the account can sign in, or gets access back by unlocking or resetting/changing the
+#   password. Counted as enabled.
+# - pending: created but not activated yet (STAGED) or waiting for the user to finish
+#   activation (PROVISIONED). Neither enabled nor disabled.
+# - disabled: an admin suspended or deactivated the account.
+# Any other value, null or missing is unknown.
+OKTA_LIVE_STATUSES = frozenset({"ACTIVE", "PASSWORD_EXPIRED", "LOCKED_OUT", "RECOVERY"})
+OKTA_PENDING_STATUSES = frozenset({"STAGED", "PROVISIONED"})
+OKTA_DISABLED_STATUSES = frozenset({"SUSPENDED", "DEPROVISIONED"})
+# ID003 (stale login) skips accounts that are disabled or not activated yet; live and unknown
+# Okta statuses are checked.
+OKTA_ID003_SKIP_STATUSES = OKTA_PENDING_STATUSES | OKTA_DISABLED_STATUSES
+
+
 def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90) -> list[Finding]:
     findings: list[Finding] = _duplicate_findings(data)
     idp = _idp_index(data)
@@ -164,11 +180,7 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
         if any(r.get("accountEnabled") is False for r in rec.get("entra", [])):
             disabled["entra.accountEnabled"] = [False]
         okta_bad = sorted(
-            {
-                st
-                for r in rec.get("okta", [])
-                if (st := r.get("status")) is not None and st != "ACTIVE"
-            }
+            {st for r in rec.get("okta", []) if (st := r.get("status")) in OKTA_DISABLED_STATUSES}
         )
         if okta_bad:
             disabled["okta.status"] = okta_bad
@@ -187,13 +199,16 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
     cutoff = now - timedelta(days=stale_days)
     stale_fields = [
         ("entra", "lastSignInDateTime", "accountEnabled", True),
-        ("okta", "lastLogin", "status", "ACTIVE"),
+        ("okta", "lastLogin", "status", None),  # None: see OKTA_ID003_SKIP_STATUSES
         ("crowd", "lastAuthenticated", "active", True),
     ]
     for source, ts_field, active_field, active_val in stale_fields:
         for u in data[source]:
             state = u.get(active_field)
-            if state is not None and state != active_val:  # null/missing = unknown, still checked
+            if source == "okta":
+                if state in OKTA_ID003_SKIP_STATUSES:
+                    continue
+            elif state is not None and state != active_val:  # null/missing = unknown, checked
                 continue
             last = parse_ts(u.get(ts_field))
             if last is None or last < cutoff:

@@ -39,6 +39,27 @@ findings list. CSV puts the run details on `#` comment lines before the header. 
 CSV findings, skip those lines, e.g. `pandas.read_csv(path, comment='#')`, or delete the `#`
 rows in a spreadsheet.
 
+## Okta statuses
+Okta's eight documented user statuses are grouped for ID002 and ID003 (exact, case-sensitive
+match):
+
+| Okta `status` | Group | ID002 (disabled in IdP, active in app) | ID003 (stale login) |
+|---|---|---|---|
+| `ACTIVE` | Live | Counts as enabled: does not fire | Checked |
+| `PASSWORD_EXPIRED` | Live | Counts as enabled: does not fire | Checked |
+| `LOCKED_OUT` | Live | Counts as enabled: does not fire | Checked |
+| `RECOVERY` | Live | Counts as enabled: does not fire | Checked |
+| `STAGED` | Not yet active | Pending activation: does not fire | Skipped |
+| `PROVISIONED` | Not yet active | Pending activation: does not fire | Skipped |
+| `SUSPENDED` | Disabled | Fires if the app account is active | Skipped |
+| `DEPROVISIONED` | Disabled | Fires if the app account is active | Skipped |
+| null, missing or any other value | Unknown | Does not fire | Checked |
+
+Live statuses are live credentials (the user can sign in, or gets access back by unlocking or
+resetting the password), so ID002 treats them as enabled. Not-yet-active statuses are pending
+activation: neither enabled nor disabled, so ID002 does not fire and ID003 skips them. Unknown
+values are handled like null: ID002 does not fire and ID003 still checks the account.
+
 ## Exit codes
 - `0`: success, with or without findings, including incomplete runs with missing export files
   (finding-based gating is planned for v0.6).
