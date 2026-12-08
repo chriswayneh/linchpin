@@ -12,7 +12,13 @@ from .demo import DEMO_NOW, generate
 from .loader import FILES, LoadError, load_dir_with_sources
 from .models import parse_ts
 from .output import RENDERERS
-from .rules import identity_findings, signal_findings, unknown_okta_statuses
+from .rules import (
+    identity_findings,
+    mfa_unknown_count,
+    never_signed_in_count,
+    signal_findings,
+    unknown_okta_statuses,
+)
 from .runinfo import RunInfo, SourceInfo, capped_unknown_okta_displays, demo_sources
 
 
@@ -103,6 +109,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         sources=sources,
         missing_sources=missing,
         unknown_okta_statuses=unknown_okta_statuses(data),
+        mfa_unknown=mfa_unknown_count(data),
+        never_signed_in=never_signed_in_count(data),
     )
     if run.incomplete:
         print(

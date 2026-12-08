@@ -35,6 +35,10 @@ class RunInfo:
     # Sorted distinct raw Okta status values that are not one of Okta's 8 documented statuses
     # after normalizing (NFKC, strip, upper). null/missing is not listed.
     unknown_okta_statuses: tuple[str, ...] = ()
+    # Privileged Entra / admin Okta records whose MFA field is missing or null.
+    mfa_unknown: int = 0
+    # Entra, Okta and Crowd records evaluated by ID003 with no recorded last sign-in.
+    never_signed_in: int = 0
 
     def unknown_okta_statuses_text(self) -> str:
         """``0`` or ``N: 'raw1', 'raw2'`` with each raw value shown safely via ascii().

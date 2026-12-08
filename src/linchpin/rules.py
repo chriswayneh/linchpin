@@ -17,6 +17,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
 
+from .loader import NEVER_VALUES
 from .models import Finding, norm_email, parse_ts
 
 RULES = {
@@ -251,23 +252,32 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
             )
 
     cutoff = now - timedelta(days=stale_days)
-    stale_fields = [
-        ("entra", "lastSignInDateTime", "accountEnabled", True),
-        ("okta", "lastLogin", "status", None),  # None: see OKTA_ID003_SKIP_STATUSES
-        ("crowd", "lastAuthenticated", "active", True),
-    ]
-    for source, ts_field, active_field, active_val in stale_fields:
+    for source, ts_field in SIGN_IN_SOURCES:  # null/missing active = unknown, checked
         for u in data[source]:
-            state = u.get(active_field)
-            if source == "okta":
-                if okta_status_group(state) in ("pending", "disabled"):
-                    continue
-            elif state is not None and state != active_val:  # null/missing = unknown, checked
+            if id003_skipped(source, u):
                 continue
-            last = parse_ts(u.get(ts_field))
-            if last is None or last < cutoff:
+            raw = u.get(ts_field)
+            if is_never_signed_in(raw):
+                findings.append(
+                    Finding(
+                        "ID003",
+                        "medium",
+                        display_id(u, source),
+                        source,
+                        NEVER_SIGNED_IN_REASON,
+                        {
+                            f"{source}.{ts_field}": raw,
+                            "days_since": None,
+                            "stale_days": stale_days,
+                            "sign_in": SIGN_IN_NEVER,
+                        },
+                    )
+                )
+                continue
+            last = parse_ts(raw)
+            if last is not None and last < cutoff:
                 email = display_id(u, source)
-                days = None if last is None else (now - last).days
+                days = (now - last).days
                 findings.append(
                     Finding(
                         "ID003",
@@ -276,15 +286,16 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
                         source,
                         RULES["ID003"],
                         {
-                            f"{source}.{ts_field}": u.get(ts_field),
+                            f"{source}.{ts_field}": raw,
                             "days_since": days,
                             "stale_days": stale_days,
+                            "sign_in": SIGN_IN_STALE,
                         },
                     )
                 )
 
     for u in data["entra"]:
-        if u.get("isPrivileged") and not u.get("mfaRegistered"):
+        if u.get("isPrivileged") and u.get("mfaRegistered") is False:
             email = display_id(u, "entra")
             findings.append(
                 Finding(
@@ -297,7 +308,7 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
                 )
             )
     for u in data["okta"]:
-        if u.get("isAdmin") and not u.get("mfaEnrolled"):
+        if u.get("isAdmin") and u.get("mfaEnrolled") is False:
             email = display_id(u, "okta")
             findings.append(
                 Finding(
@@ -310,6 +321,60 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
                 )
             )
     return _sorted(findings)
+
+
+# (source, last sign-in field) for the identity sources ID003 evaluates.
+SIGN_IN_SOURCES = (
+    ("entra", "lastSignInDateTime"),
+    ("okta", "lastLogin"),
+    ("crowd", "lastAuthenticated"),
+)
+
+SIGN_IN_STALE = "stale"
+SIGN_IN_NEVER = "never"
+NEVER_SIGNED_IN_REASON = "Never signed in: no recorded sign-in"
+
+
+def is_never_signed_in(value: Any) -> bool:
+    """True when a last sign-in value says the account never signed in: missing, null, empty
+    string, or the explicit ``never`` / ``Never`` / ``NEVER`` (the loader rejects other
+    spellings and other non-ISO strings)."""
+    return value is None or value == "" or (isinstance(value, str) and value in NEVER_VALUES)
+
+
+MFA_FIELDS = {"entra": "mfaRegistered", "okta": "mfaEnrolled"}
+
+
+def id003_skipped(source: str, u: dict[str, Any]) -> bool:
+    """Accounts ID003 does not evaluate: disabled in the IdP (any source), and Okta pending
+    (STAGED, PROVISIONED)."""
+    if source == "okta":
+        return okta_status_group(u.get("status")) in ("pending", "disabled")
+    active_field = "accountEnabled" if source == "entra" else "active"
+    state = u.get(active_field)
+    return state is not None and state is not True
+
+
+def never_signed_in_count(data: dict[str, Any]) -> int:
+    """Number of Entra, Okta and Crowd records ID003 evaluates whose last sign-in is never
+    signed in (missing, null, empty or explicit never)."""
+    n = 0
+    for source, ts_field in SIGN_IN_SOURCES:
+        for u in data[source]:
+            if not id003_skipped(source, u) and is_never_signed_in(u.get(ts_field)):
+                n += 1
+    return n
+
+
+def mfa_unknown_count(data: dict[str, Any]) -> int:
+    """Number of privileged Entra (isPrivileged) and admin Okta (isAdmin) records whose MFA
+    field is missing or null: MFA status unknown, so ID004 does not fire for them."""
+    n = 0
+    for source, priv_field in (("entra", "isPrivileged"), ("okta", "isAdmin")):
+        for u in data[source]:
+            if u.get(priv_field) and u.get(MFA_FIELDS[source]) is None:
+                n += 1
+    return n
 
 
 def is_off_hours(ts: datetime, start: int = 7, end: int = 20) -> bool:

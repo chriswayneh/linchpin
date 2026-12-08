@@ -46,8 +46,32 @@ All notable changes to this project are documented here. Format follows
   which does not run ID002, the warning ends after
   `not one of Okta's 8 documented statuses after normalizing (NFKC, strip, uppercase)`.
 
+- `mfa_unknown` and `never_signed_in` counts in the run details of every output format (top
+  level in JSON, a run-details line in table, CSV and Markdown). `mfa_unknown` counts
+  privileged Entra (`isPrivileged: true`) and admin Okta (`isAdmin: true`) records whose MFA
+  field is missing or null. `never_signed_in` counts Entra, Okta and Crowd records that ID003
+  evaluates whose last sign-in is missing, null, `""` or the explicit `never`, `Never` or
+  `NEVER`.
+- Note for consumers that validate strictly: output schema 2 also gains these additive
+  `mfa_unknown` and `never_signed_in` fields. `schema_version` stays `2`. A strict schema that
+  rejects unknown fields must add them.
+- The loader accepts the explicit values `never`, `Never` and `NEVER` in the last sign-in
+  fields (Entra `lastSignInDateTime`, Okta `lastLogin`, Crowd `lastAuthenticated`) as never
+  signed in. Other non-ISO strings, and `never` in a leave date or event timestamp, are still
+  load errors (exit 2).
+
 ### Changed
 - Table and Markdown output show a run-details block first (see Added).
+- ID004 (privileged without MFA) fires only when the MFA field is explicitly `false`. A missing
+  or null MFA field (Entra `mfaRegistered`, Okta `mfaEnrolled`) is unknown, so ID004 does not
+  fire for it (v0.2.x: missing or null was falsy and fired critical ID004). These accounts are
+  counted in the run details as `mfa_unknown`. No separate finding or rule id is added.
+- ID003 labels never signed in separately from stale, with the same rule id, medium severity
+  and `--stale-days` threshold. A missing, null, empty or explicit-never last sign-in has the
+  reason `Never signed in: no recorded sign-in` and evidence `"sign_in": "never"` (v0.2.x:
+  "Stale login"). A last sign-in older than `--stale-days` keeps the reason
+  `Stale login: no authentication within the stale window` and adds evidence
+  `"sign_in": "stale"`. The accounts ID003 skips are unchanged.
 - Okta statuses: ID002 now fires for the disabled statuses `SUSPENDED` and `DEPROVISIONED`,
   and fails closed for unrecognized statuses (see below). The live statuses
   `PASSWORD_EXPIRED`, `LOCKED_OUT` and `RECOVERY` and the not-yet-active statuses `STAGED` and

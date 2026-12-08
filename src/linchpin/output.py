@@ -33,6 +33,8 @@ def _run_fields(run: RunInfo) -> list[tuple[str, str]]:
         ("incomplete", "yes" if run.incomplete else "no"),
         ("missing_sources", ", ".join(run.missing_sources) or "(none)"),
         ("unknown_okta_statuses", run.unknown_okta_statuses_text()),
+        ("mfa_unknown", str(run.mfa_unknown)),
+        ("never_signed_in", str(run.never_signed_in)),
     ]
 
 
@@ -50,6 +52,8 @@ def to_json(findings: list[Finding], run: RunInfo) -> str:
             "count": len(run.unknown_okta_statuses),
             "values": capped_unknown_okta_displays(run.unknown_okta_statuses),
         },
+        "mfa_unknown": run.mfa_unknown,
+        "never_signed_in": run.never_signed_in,
         "findings": [f.to_dict() for f in findings],
     }
     return json.dumps(doc, indent=2, sort_keys=True)

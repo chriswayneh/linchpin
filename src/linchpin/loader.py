@@ -49,6 +49,17 @@ BOOL_FIELDS: dict[str, tuple[str, ...]] = {
     "bitbucket.events": (),
 }
 
+# Last sign-in fields may also hold the explicit value "never", "Never" or "NEVER" (never
+# signed in). Other timestamp fields (leave date, events) do not accept it.
+SIGN_IN_FIELDS: dict[str, tuple[str, ...]] = {
+    "entra": ("lastSignInDateTime",),
+    "okta": ("lastLogin",),
+    "crowd": ("lastAuthenticated",),
+    "bitbucket.users": (),
+    "bitbucket.events": (),
+}
+NEVER_VALUES = frozenset({"never", "Never", "NEVER"})
+
 TIMESTAMP_FIELDS: dict[str, tuple[str, ...]] = {
     "entra": ("lastSignInDateTime", "employeeLeaveDateTime"),
     "okta": ("lastLogin",),
@@ -203,6 +214,12 @@ def _validate_entries(fname: str, section: str, entries: list[Any]) -> None:
         for field in TIMESTAMP_FIELDS[section]:
             value = entry.get(field)
             if value is None or value == "":
+                continue
+            if (
+                field in SIGN_IN_FIELDS[section]
+                and isinstance(value, str)
+                and value in NEVER_VALUES
+            ):
                 continue
             try:
                 if not isinstance(value, str):
