@@ -12,6 +12,7 @@ Insider signals:
 
 from __future__ import annotations
 
+import unicodedata
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
@@ -137,6 +138,62 @@ def _apps(data: dict[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
     return [row for row in out if row[1]]
 
 
+# Okta user statuses (https://help.okta.com/en-us/content/topics/users-groups-profiles/
+# usgp-end-user-states.htm), grouped by what they mean for access:
+# - live: the account can sign in, or gets access back by unlocking or resetting/changing the
+#   password. Counted as enabled.
+# - pending: created but not activated yet (STAGED) or waiting for the user to finish
+#   activation (PROVISIONED). Neither enabled nor disabled.
+# - disabled: an admin suspended or deactivated the account.
+# A non-null status is normalized before matching: NFKC (fullwidth letters become ASCII),
+# surrounding whitespace stripped, uppercased. So "suspended", " Suspended " and the fullwidth
+# form all match SUSPENDED.
+# - null or missing: unknown. Never fires ID002, not listed as unrecognized.
+# - non-null but still not one of the 8 after normalizing (e.g. "", "DELETED", a Cyrillic
+#   lookalike): unrecognized. ID002 fails closed and treats it as possibly disabled. It is
+#   listed in the run details (unknown_okta_statuses) with a stderr warning.
+# ID003 checks live, unknown and unrecognized Okta statuses.
+OKTA_LIVE_STATUSES = frozenset({"ACTIVE", "PASSWORD_EXPIRED", "LOCKED_OUT", "RECOVERY"})
+OKTA_PENDING_STATUSES = frozenset({"STAGED", "PROVISIONED"})
+OKTA_DISABLED_STATUSES = frozenset({"SUSPENDED", "DEPROVISIONED"})
+# ID003 (stale login) skips accounts that are disabled or not activated yet; live, unknown and
+# unrecognized Okta statuses are checked.
+OKTA_ID003_SKIP_STATUSES = OKTA_PENDING_STATUSES | OKTA_DISABLED_STATUSES
+
+
+def normalize_okta_status(status: str) -> str:
+    """NFKC, strip surrounding whitespace, uppercase."""
+    return unicodedata.normalize("NFKC", status).strip().upper()
+
+
+def okta_status_group(status: Any) -> str:
+    """``absent`` (null/missing), ``live``, ``pending``, ``disabled`` or ``unrecognized``."""
+    if status is None:
+        return "absent"
+    norm = normalize_okta_status(status) if isinstance(status, str) else ""
+    if norm in OKTA_LIVE_STATUSES:
+        return "live"
+    if norm in OKTA_PENDING_STATUSES:
+        return "pending"
+    if norm in OKTA_DISABLED_STATUSES:
+        return "disabled"
+    return "unrecognized"
+
+
+def unknown_okta_statuses(data: dict[str, Any]) -> tuple[str, ...]:
+    """Sorted distinct raw Okta ``status`` values that are unrecognized (see
+    ``okta_status_group``), across every Okta record, correlated or not."""
+    return tuple(
+        sorted(
+            {
+                st
+                for u in data["okta"]
+                if (st := u.get("status")) is not None and okta_status_group(st) == "unrecognized"
+            }
+        )
+    )
+
+
 def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90) -> list[Finding]:
     findings: list[Finding] = _duplicate_findings(data)
     idp = _idp_index(data)
@@ -159,27 +216,36 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
             continue
         # Every duplicate record is checked; evidence lists each disabled value once, sorted, so
         # it is identical whatever the file order. A null or missing value is unknown, not
-        # disabled.
+        # disabled. Known disabled statuses are listed normalized (SUSPENDED/DEPROVISIONED);
+        # unrecognized non-null statuses fail closed and are listed raw, safely with ascii().
         disabled: dict[str, Any] = {}
         if any(r.get("accountEnabled") is False for r in rec.get("entra", [])):
             disabled["entra.accountEnabled"] = [False]
-        okta_bad = sorted(
-            {
-                st
-                for r in rec.get("okta", [])
-                if (st := r.get("status")) is not None and st != "ACTIVE"
-            }
-        )
+        okta_bad: set[str] = set()
+        okta_unrecognized: set[str] = set()
+        for r in rec.get("okta", []):
+            st = r.get("status")
+            group = okta_status_group(st)
+            if group == "disabled" and isinstance(st, str):
+                okta_bad.add(normalize_okta_status(st))
+            elif group == "unrecognized" and isinstance(st, str):
+                okta_unrecognized.add(st)
         if okta_bad:
-            disabled["okta.status"] = okta_bad
+            disabled["okta.status"] = sorted(okta_bad)
+        if okta_unrecognized:
+            disabled["okta.status_unrecognized"] = [ascii(v) for v in sorted(okta_unrecognized)]
         if disabled:
+            reason = RULES["ID002"]
+            if okta_unrecognized:
+                shown = ", ".join(disabled["okta.status_unrecognized"])
+                reason += f" (unrecognized Okta status: {shown}; treated as possibly disabled)"
             findings.append(
                 Finding(
                     "ID002",
                     "high",
                     email,
                     source,
-                    RULES["ID002"],
+                    reason,
                     {**disabled, f"{source}.active": True},
                 )
             )
@@ -187,13 +253,16 @@ def identity_findings(data: dict[str, Any], now: datetime, stale_days: int = 90)
     cutoff = now - timedelta(days=stale_days)
     stale_fields = [
         ("entra", "lastSignInDateTime", "accountEnabled", True),
-        ("okta", "lastLogin", "status", "ACTIVE"),
+        ("okta", "lastLogin", "status", None),  # None: see OKTA_ID003_SKIP_STATUSES
         ("crowd", "lastAuthenticated", "active", True),
     ]
     for source, ts_field, active_field, active_val in stale_fields:
         for u in data[source]:
             state = u.get(active_field)
-            if state is not None and state != active_val:  # null/missing = unknown, still checked
+            if source == "okta":
+                if okta_status_group(state) in ("pending", "disabled"):
+                    continue
+            elif state is not None and state != active_val:  # null/missing = unknown, checked
                 continue
             last = parse_ts(u.get(ts_field))
             if last is None or last < cutoff:

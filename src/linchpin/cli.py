@@ -12,8 +12,8 @@ from .demo import DEMO_NOW, generate
 from .loader import FILES, LoadError, load_dir_with_sources
 from .models import parse_ts
 from .output import RENDERERS
-from .rules import identity_findings, signal_findings
-from .runinfo import RunInfo, SourceInfo, demo_sources
+from .rules import identity_findings, signal_findings, unknown_okta_statuses
+from .runinfo import RunInfo, SourceInfo, capped_unknown_okta_displays, demo_sources
 
 
 def _int_min(minimum: int) -> Callable[[str], int]:
@@ -98,7 +98,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             mass_threshold=args.mass_threshold,
             leaver_window_days=args.leaver_window_days,
         )
-    run = RunInfo(run_time=now, sources=sources, missing_sources=missing)
+    run = RunInfo(
+        run_time=now,
+        sources=sources,
+        missing_sources=missing,
+        unknown_okta_statuses=unknown_okta_statuses(data),
+    )
     if run.incomplete:
         print(
             "linchpin: warning: incomplete run: missing export file(s): "
@@ -106,6 +111,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             + "; results for those sources are empty, not clean",
             file=sys.stderr,
         )
+    if run.unknown_okta_statuses:
+        message = (
+            "linchpin: warning: unrecognized Okta status value(s): "
+            + ", ".join(capped_unknown_okta_displays(run.unknown_okta_statuses))
+            + "; not one of Okta's 8 documented statuses after normalizing (NFKC, strip, "
+            "uppercase)"
+        )
+        if args.command == "identity":
+            # Only identity runs ID002; signals does not, so it does not claim an ID002 effect.
+            message += "; ID002 treats them as possibly disabled"
+        print(message, file=sys.stderr)
     print(RENDERERS[args.format](findings, run))
     return 0
 

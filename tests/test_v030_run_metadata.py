@@ -48,7 +48,8 @@ def test_json_is_envelope_with_run_details(capsys):
     assert [s["provider"] for s in doc["sources"]] == list(PROVIDERS)
     assert [s["file"] for s in doc["sources"]] == [f"{p}.json" for p in PROVIDERS]
     assert all(len(s["sha256"]) == 64 for s in doc["sources"])
-    assert len(doc["findings"]) == 13
+    # v0.3 Okta status mapping: the STAGED duplicate no longer fires ID002 (13 -> 11).
+    assert len(doc["findings"]) == 11
 
 
 def test_json_findings_keep_their_fields(capsys):
@@ -232,7 +233,7 @@ def test_csv_run_details_are_comment_lines_before_header(tmp_path, capsys):
     assert "# schema_version: 2" in comments
     assert f"# tool_version: {__version__}" in comments
     assert "# incomplete: yes" in comments
-    assert "# missing_sources: entra, crowd, bitbucket" in comments
+    assert "# missing_sources: entra\\u002c crowd\\u002c bitbucket" in comments
     assert any(
         ln.startswith("# source: okta okta.json sha256=")
         and ln.endswith(sha256_of(tmp_path / "okta.json"))

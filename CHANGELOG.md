@@ -12,6 +12,12 @@ All notable changes to this project are documented here. Format follows
 - CSV output starts with `#` comment lines carrying the run details, before the header row.
   Readers must skip them, e.g. `pandas.read_csv(path, comment='#')`, or delete the `#` rows in
   a spreadsheet.
+- CSV run-details `#` comment lines are written as one CSV cell each through `csv.writer`. To
+  keep each line starting with `#` (so `pandas.read_csv(path, comment='#')` still skips it),
+  the characters that would make `csv.writer` quote the line or split it into cells (`,` and
+  `"`) are escaped as `\u002c` and `\u0022` (CR and LF as `\u000d` and `\u000a`). For
+  example `# missing_sources: entra\u002c okta`. If the text after `# ` starts with `=`, `+`,
+  `-` or `@`, it is prefixed with `'` (formula guard).
 
 ### Added
 - Run details in every output format: `schema_version` (2), `tool_version`, `run_time`,
@@ -22,9 +28,44 @@ All notable changes to this project are documented here. Format follows
 - Missing export files in `--data DIR`: one stderr warning
   (`linchpin: warning: incomplete run: missing export file(s): ...`) and `incomplete: true`
   with the missing providers. The exit code stays 0.
+- `unknown_okta_statuses` in the run details of every output format: the sorted distinct raw
+  Okta `status` values that are not one of Okta's eight documented statuses after normalizing,
+  shown safely with `ascii()`, plus a count (JSON: `{"count": N, "values": [...]}`; table, CSV
+  and Markdown: `0` or `N: ` plus the values). When there are any, one stderr warning per run
+  lists them. Output schema stays 2.
+- Note for consumers that validate strictly: output schema 2 also gains this additive
+  `unknown_okta_statuses` field (top level in JSON, a run-details line in table, CSV and
+  Markdown). `schema_version` stays `2`. A strict schema that rejects unknown fields must add
+  it.
+- The unrecognized-values list is capped in the run details (all formats) and in the stderr
+  warning: at most 20 distinct values, each shown with `ascii()` and truncated to at most 64
+  characters (ending in `...` when cut, never inside a backslash escape), followed by
+  `(+K more)` when more values exist. JSON `count` is always the true distinct total; in JSON
+  `(+K more)` is the last element of `values`.
+- The unrecognized-Okta-status stderr warning names ID002 only for `identity`. For `signals`,
+  which does not run ID002, the warning ends after
+  `not one of Okta's 8 documented statuses after normalizing (NFKC, strip, uppercase)`.
 
 ### Changed
 - Table and Markdown output show a run-details block first (see Added).
+- Okta statuses: ID002 now fires for the disabled statuses `SUSPENDED` and `DEPROVISIONED`,
+  and fails closed for unrecognized statuses (see below). The live statuses
+  `PASSWORD_EXPIRED`, `LOCKED_OUT` and `RECOVERY` and the not-yet-active statuses `STAGED` and
+  `PROVISIONED` no longer count as disabled in Okta (v0.2.x: any non-null status other than
+  `ACTIVE`). ID003 (stale login) now also checks `PASSWORD_EXPIRED`, `LOCKED_OUT`, `RECOVERY`,
+  unknown and unrecognized values; it still skips `STAGED`, `PROVISIONED`, `SUSPENDED` and
+  `DEPROVISIONED`. Demo: `identity --demo` reports 11 findings (was 13); the two ID002 findings
+  for the STAGED duplicate `hugo.adams` are gone, and ID005 still reports the duplicate.
+- Okta status matching normalizes each non-null status first: Unicode NFKC, surrounding
+  whitespace stripped, uppercased. So `suspended`, ` Suspended ` and the fullwidth form match
+  `SUSPENDED`. ID002 evidence lists known disabled statuses in normalized form.
+- Okta statuses, fail closed: a non-null status that is still not one of the eight documented
+  statuses after normalizing (for example `""`, `DELETED` or a Cyrillic lookalike of
+  `SUSPENDED`) is unrecognized. ID002 treats it as possibly disabled, so it fires if the app
+  account is active, as any non-null non-`ACTIVE` status did in v0.2.x. The finding's reason
+  says the status was unrecognized and shows it with `ascii()`; its evidence lists these raw
+  values under `okta.status_unrecognized`. A null or missing status is still unknown and never
+  fires ID002.
 
 ### Fixed
 - An export that is present but unreachable is no longer reported as missing with exit 0. A

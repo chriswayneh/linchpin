@@ -229,13 +229,50 @@ def test_version_021_docs():
     assert "used for matching" not in demo_src
 
 
-# 1c) the sort is real: with many distinct statuses a set's iteration order differs from sorted
+# 1c) the sort is real: records are given in reverse-sorted order, so an implementation that
+# keeps file order fails, and PYTHONHASHSEED=1 makes a plain set of these values iterate in
+# non-sorted order, so an implementation that drops sorted() fails too.
+_SORT_SCRIPT = """
+import json, sys
+from datetime import datetime, timezone
+from linchpin.rules import identity_findings
+d = {"entra": [], "crowd": [{"email": "a@x.com", "active": True}],
+     "okta": [{"email": "a@x.com", "status": s} for s in sys.argv[1:]],
+     "bitbucket": {"users": [], "events": []}}
+[f] = [x for x in identity_findings(d, datetime(2026, 10, 1, tzinfo=timezone.utc))
+       if x.rule_id == "ID002"]
+print(json.dumps(f.evidence))
+"""
+
+
 def test_id002_okta_status_list_is_sorted_full_set():
-    statuses = ["SUSPENDED", "DEPROVISIONED", "STAGED", "LOCKED_OUT", "PROVISIONED", "RECOVERY"]
-    d = empty()
-    d["okta"] = [{"email": "a@x.com", "status": st} for st in statuses]
-    d["crowd"] = [{"email": "a@x.com", "active": True}]
-    [f] = [x for x in identity_findings(d, NOW) if x.rule_id == "ID002"]
-    got = f.evidence["okta.status"]
-    assert got == sorted(got)
-    assert got == sorted(statuses)
+    import json
+    import subprocess
+    import sys
+
+    # Reverse-sorted input: SUSPENDED before DEPROVISIONED, unrecognized ZZZ .. ARCHIVED.
+    statuses = [
+        "SUSPENDED",
+        "DEPROVISIONED",
+        "STAGED",
+        "LOCKED_OUT",
+        "PROVISIONED",
+        "RECOVERY",
+        "ZZZ",
+        "DELETED",
+        "ARCHIVED",
+    ]
+    env = dict(os.environ, PYTHONHASHSEED="1")
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    out = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _SORT_SCRIPT, *statuses],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=True,
+    ).stdout
+    ev = json.loads(out)
+    # v0.3 Okta status mapping: only SUSPENDED and DEPROVISIONED are disabled.
+    assert ev["okta.status"] == ["DEPROVISIONED", "SUSPENDED"]
+    # Red Team M1 follow-up: unrecognized non-null statuses fail closed and are listed too.
+    assert ev["okta.status_unrecognized"] == ["'ARCHIVED'", "'DELETED'", "'ZZZ'"]

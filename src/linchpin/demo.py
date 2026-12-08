@@ -167,7 +167,8 @@ def generate(seed: int = 42, users: int = 30, now: datetime = DEMO_NOW) -> dict[
     crowd[3]["lastAuthenticated"] = _iso(now - timedelta(days=200))
     okta[4]["lastLogin"] = _iso(now - timedelta(days=120))
     # 3b. duplicate identity: a second, STAGED Okta record for the same person. ID005 reports
-    #     the duplicates, and ID002 fires because one of the records is not ACTIVE.
+    #     the duplicates. STAGED is not yet active, so ID002 does not fire for it (in v0.2.x it
+    #     did, because any non-ACTIVE status counted as disabled).
     okta.append({**okta[7], "login": okta[7]["login"].upper(), "status": "STAGED"})
     # 4. recent leaver who is still active after leave date
     leave = now - timedelta(days=10)
