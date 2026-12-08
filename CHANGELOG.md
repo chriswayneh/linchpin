@@ -12,6 +12,12 @@ All notable changes to this project are documented here. Format follows
 - CSV output starts with `#` comment lines carrying the run details, before the header row.
   Readers must skip them, e.g. `pandas.read_csv(path, comment='#')`, or delete the `#` rows in
   a spreadsheet.
+- CSV run-details `#` comment lines are written as one CSV cell each through `csv.writer`. To
+  keep each line starting with `#` (so `pandas.read_csv(path, comment='#')` still skips it),
+  the characters that would make `csv.writer` quote the line or split it into cells (`,` and
+  `"`) are escaped as `\u002c` and `\u0022` (CR and LF as `\u000d` and `\u000a`). For
+  example `# missing_sources: entra\u002c okta`. If the text after `# ` starts with `=`, `+`,
+  `-` or `@`, it is prefixed with `'` (formula guard).
 
 ### Added
 - Run details in every output format: `schema_version` (2), `tool_version`, `run_time`,
@@ -27,6 +33,15 @@ All notable changes to this project are documented here. Format follows
   shown safely with `ascii()`, plus a count (JSON: `{"count": N, "values": [...]}`; table, CSV
   and Markdown: `0` or `N: ` plus the values). When there are any, one stderr warning per run
   lists them. Output schema stays 2.
+- Note for consumers that validate strictly: output schema 2 also gains this additive
+  `unknown_okta_statuses` field (top level in JSON, a run-details line in table, CSV and
+  Markdown). `schema_version` stays `2`. A strict schema that rejects unknown fields must add
+  it.
+- The unrecognized-values list is capped in the run details (all formats) and in the stderr
+  warning: at most 20 distinct values, each shown with `ascii()` and truncated to at most 64
+  characters (ending in `...` when cut, never inside a backslash escape), followed by
+  `(+K more)` when more values exist. JSON `count` is always the true distinct total; in JSON
+  `(+K more)` is the last element of `values`.
 
 ### Changed
 - Table and Markdown output show a run-details block first (see Added).

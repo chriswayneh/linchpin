@@ -7,7 +7,7 @@ import io
 import json
 
 from .models import Finding, strip_control
-from .runinfo import RunInfo
+from .runinfo import RunInfo, capped_unknown_okta_displays
 
 # Table columns pad to at most this many characters; longer values overflow (never truncated).
 TABLE_MAX_WIDTH = 60
@@ -48,7 +48,7 @@ def to_json(findings: list[Finding], run: RunInfo) -> str:
         ],
         "unknown_okta_statuses": {
             "count": len(run.unknown_okta_statuses),
-            "values": [ascii(v) for v in run.unknown_okta_statuses],
+            "values": capped_unknown_okta_displays(run.unknown_okta_statuses),
         },
         "findings": [f.to_dict() for f in findings],
     }
@@ -63,14 +63,38 @@ def _safe_cell(value: str) -> str:
     return "'" + value if value.lstrip()[:1] in ("=", "+", "-", "@") else value
 
 
+# Characters that make csv.writer quote a field. A quoted comment line would start with '"'
+# instead of '#', and pandas read_csv(comment='#') (C engine) would not skip it.
+_CSV_SPECIAL = {",": "\\u002c", '"': "\\u0022", "\r": "\\u000d", "\n": "\\u000a"}
+_FORMULA_PREFIXES = ("=", "+", "-", "@")
+
+
+def _csv_comment_line(line: str) -> str:
+    """Make one run-details comment line safe as a single CSV cell that starts with '#'.
+
+    1. Formula guard: if the text after '# ' starts (ignoring whitespace) with = + - or @,
+       prefix that text with an apostrophe, as for findings cells.
+    2. Escape ',', '"', CR and LF as \\u002c, \\u0022, \\u000d and \\u000a, so csv.writer
+       does not wrap the line in quotes and no comma splits it into more cells.
+    """
+    if line.startswith("# "):
+        rest = line[2:]
+        body = rest.lstrip()
+        if body[:1] in _FORMULA_PREFIXES:
+            line = "# " + rest[: len(rest) - len(body)] + "'" + body
+    return "".join(_CSV_SPECIAL.get(c, c) for c in line)
+
+
 def to_csv(findings: list[Finding], run: RunInfo) -> str:
     # Run details are '#' comment lines before the header. '#' cannot start a data row:
-    # every finding row starts with a rule id (ID.../SIG...).
+    # every finding row starts with a rule id (ID.../SIG...). Each comment line is written as
+    # one CSV cell through csv.writer (see _csv_comment_line).
     lines = [f"# {k}: {v}" for k, v in _run_fields(run)]
     lines += [f"# source: {s.provider} {s.file} sha256={s.sha256}" for s in run.sources]
     buf = io.StringIO()
-    buf.write("".join(line + "\n" for line in lines))
     w = csv.writer(buf, lineterminator="\n")
+    for line in lines:
+        w.writerow([_csv_comment_line(line)])
     w.writerow(COLUMNS)
     for f in findings:
         w.writerow(

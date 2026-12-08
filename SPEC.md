@@ -36,9 +36,13 @@ UTC time), `incomplete` with `missing_sources`, and `sources` (provider, file na
 each source read; for `--demo`, of the generated source's canonical JSON), and
 `unknown_okta_statuses` (see Okta statuses). JSON output schema 2
 is an object with these fields and a `findings` list; schema 1 (v0.1.x, v0.2.x) was the bare
-findings list. CSV puts the run details on `#` comment lines before the header. To read the
-CSV findings, skip those lines, e.g. `pandas.read_csv(path, comment='#')`, or delete the `#`
-rows in a spreadsheet.
+findings list. CSV puts the run details on `#` comment lines before the header, each written
+as one CSV cell through `csv.writer`. In these comment lines `,` and `"` are escaped as
+`\u002c` and `\u0022` (CR and LF as `\u000d` and `\u000a`), so the line is not quoted and
+still starts with `# `; otherwise `pandas.read_csv(comment='#')` (C engine) would not skip a
+line that starts with `"`. If the text after `# ` starts with `=`, `+`, `-` or `@`, it is
+prefixed with `'`. To read the CSV findings, skip those lines, e.g.
+`pandas.read_csv(path, comment='#')`, or delete the `#` rows in a spreadsheet.
 
 ## Okta statuses
 Okta's eight documented user statuses are grouped for ID002 and ID003. Every non-null status
@@ -73,8 +77,11 @@ unrecognized and shows it safely with `ascii()`; its evidence lists these raw va
 form. ID003 still checks the account. The sorted distinct raw unrecognized values from every
 Okta record are reported in the run details as `unknown_okta_statuses` (JSON: an object with
 `count` and `values` shown with `ascii()`; other formats: `0` or `N: ` plus the values), and
-one stderr warning per run lists them. Output schema stays 2 (unreleased). null or missing
-statuses are not listed there.
+one stderr warning per run lists them. Output schema stays 2 (unreleased); the field is
+additive, so consumers that validate strictly must allow it. null or missing statuses are not
+listed there. The list is capped in the run details (all formats) and in the stderr warning:
+at most 20 distinct values, each at most 64 characters (ending in `...` when cut, never inside
+a backslash escape), then `(+K more)`. The count is always the true distinct total.
 
 ## Exit codes
 - `0`: success, with or without findings, including incomplete runs with missing export files

@@ -220,7 +220,8 @@ def test_json_unknown_okta_statuses_sorted_distinct_ascii(tmp_path, capsys):
 def test_csv_unknown_okta_statuses_comment_line(tmp_path, capsys):
     _, out, _ = run_cli(capsys, "identity", "--data", str(unknown_dir(tmp_path)), "--format", "csv")
     comments = [ln for ln in out.splitlines() if ln.startswith("#")]
-    assert "# unknown_okta_statuses: 3: " + ", ".join(UNKNOWN_SHOWN) in comments
+    # CSV comment lines escape ',' as \u002c so each comment is one CSV cell (Red Team M2).
+    assert "# unknown_okta_statuses: 3: " + "\\u002c ".join(UNKNOWN_SHOWN) in comments
 
 
 def test_table_unknown_okta_statuses_run_details(tmp_path, capsys):

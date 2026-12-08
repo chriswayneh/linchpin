@@ -13,7 +13,7 @@ from .loader import FILES, LoadError, load_dir_with_sources
 from .models import parse_ts
 from .output import RENDERERS
 from .rules import identity_findings, signal_findings, unknown_okta_statuses
-from .runinfo import RunInfo, SourceInfo, demo_sources
+from .runinfo import RunInfo, SourceInfo, capped_unknown_okta_displays, demo_sources
 
 
 def _int_min(minimum: int) -> Callable[[str], int]:
@@ -114,7 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if run.unknown_okta_statuses:
         print(
             "linchpin: warning: unrecognized Okta status value(s): "
-            + ", ".join(ascii(v) for v in run.unknown_okta_statuses)
+            + ", ".join(capped_unknown_okta_displays(run.unknown_okta_statuses))
             + "; not one of Okta's 8 documented statuses after normalizing (NFKC, strip, "
             "uppercase); ID002 treats them as possibly disabled",
             file=sys.stderr,

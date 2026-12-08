@@ -245,11 +245,20 @@ by rule, then a findings table. Every format starts with a **Run details** block
 - `unknown_okta_statuses`: the Okta `status` values that are not one of Okta's eight documented
   statuses after normalizing (see [Okta statuses](#rules)). JSON shows an object with `count`
   and `values`: the sorted distinct raw values, each shown safely with `ascii()`. The table,
-  CSV and Markdown run details show `0`, or `N: ` followed by those values.
+  CSV and Markdown run details show `0`, or `N: ` followed by those values. The list is capped
+  everywhere, including the stderr warning: at most 20 values, each at most 64 characters
+  (ending in `...` when cut), then `(+K more)` if values were left out. `count` (and `N`) is
+  always the true distinct total. The cap does not apply to ID002 finding evidence.
 
 Placement per format: table output prints a `Run details` block before the findings table;
 Markdown has a `## Run details` section before `## Summary`; CSV starts with `#` comment lines
-before the header row. To read the CSV findings, skip those lines: in pandas use
+before the header row. Each comment line is one CSV cell, written through `csv.writer`. A
+quoted cell would start with `"`, which `pandas.read_csv(comment='#')` (C engine) does not
+skip, so in these comment lines `,` and `"` are escaped as `\u002c` and `\u0022` (CR and LF
+as `\u000d` and `\u000a`). Each physical comment line therefore starts with `# `, and no comma
+splits it into more cells, so a value such as `=HYPERLINK(...)` inside a status cannot become
+its own formula cell. If the text after `# ` starts with `=`, `+`, `-` or `@`, it is prefixed
+with `'`. To read the CSV findings, skip those lines: in pandas use
 `pandas.read_csv(path, comment='#')`; in Python's `csv` module filter out rows whose first
 field starts with `#`; in a spreadsheet, delete the rows that start with `#`. JSON is an object
 (output schema 2) with `schema_version`, `tool_version`, `run_time`, `incomplete`,

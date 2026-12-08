@@ -233,7 +233,7 @@ def test_csv_run_details_are_comment_lines_before_header(tmp_path, capsys):
     assert "# schema_version: 2" in comments
     assert f"# tool_version: {__version__}" in comments
     assert "# incomplete: yes" in comments
-    assert "# missing_sources: entra, crowd, bitbucket" in comments
+    assert "# missing_sources: entra\\u002c crowd\\u002c bitbucket" in comments
     assert any(
         ln.startswith("# source: okta okta.json sha256=")
         and ln.endswith(sha256_of(tmp_path / "okta.json"))
