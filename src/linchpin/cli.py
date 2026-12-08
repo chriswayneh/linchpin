@@ -112,13 +112,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             file=sys.stderr,
         )
     if run.unknown_okta_statuses:
-        print(
+        message = (
             "linchpin: warning: unrecognized Okta status value(s): "
             + ", ".join(capped_unknown_okta_displays(run.unknown_okta_statuses))
             + "; not one of Okta's 8 documented statuses after normalizing (NFKC, strip, "
-            "uppercase); ID002 treats them as possibly disabled",
-            file=sys.stderr,
+            "uppercase)"
         )
+        if args.command == "identity":
+            # Only identity runs ID002; signals does not, so it does not claim an ID002 effect.
+            message += "; ID002 treats them as possibly disabled"
+        print(message, file=sys.stderr)
     print(RENDERERS[args.format](findings, run))
     return 0
 

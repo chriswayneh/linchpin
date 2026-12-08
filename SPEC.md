@@ -77,7 +77,9 @@ unrecognized and shows it safely with `ascii()`; its evidence lists these raw va
 form. ID003 still checks the account. The sorted distinct raw unrecognized values from every
 Okta record are reported in the run details as `unknown_okta_statuses` (JSON: an object with
 `count` and `values` shown with `ascii()`; other formats: `0` or `N: ` plus the values), and
-one stderr warning per run lists them. Output schema stays 2 (unreleased); the field is
+one stderr warning per run lists them. With `identity`, the warning ends with
+`; ID002 treats them as possibly disabled`; with `signals`, which does not run ID002, that
+clause is left out. Output schema stays 2 (unreleased); the field is
 additive, so consumers that validate strictly must allow it. null or missing statuses are not
 listed there. The list is capped in the run details (all formats) and in the stderr warning:
 at most 20 distinct values, each at most 64 characters (ending in `...` when cut, never inside

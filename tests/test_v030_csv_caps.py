@@ -110,6 +110,10 @@ def test_csv_missing_sources_comment_is_one_cell(tmp_path, capsys):
         ("#   =1", "#   '=1"),
         ("# schema_version: 2", "# schema_version: 2"),
         ("#no-space", "#no-space"),
+        # QE Low (1b03e8d): pin CR/LF escaping too.
+        ("# a\r\nb", "# a\\u000d\\u000ab"),
+        ('# a\nb,c"d', "# a\\u000ab\\u002cc\\u0022d"),
+        ("# a\rb", "# a\\u000db"),
     ],
 )
 def test_csv_comment_formula_guard_after_hash(line, expected):

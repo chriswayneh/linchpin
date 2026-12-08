@@ -322,7 +322,9 @@ so a Cyrillic lookalike of `SUSPENDED` does not match it.
   and its evidence lists these raw values under `okta.status_unrecognized`. ID003 still checks
   the account. Every unrecognized raw value in the Okta export (correlated or not) is listed in
   the run details as `unknown_okta_statuses`, and linchpin prints one warning on stderr per run
-  (`linchpin: warning: unrecognized Okta status value(s): ...`).
+  (`linchpin: warning: unrecognized Okta status value(s): ...`). With `identity`, the warning
+  ends with `; ID002 treats them as possibly disabled`. With `signals`, which does not run
+  ID002, that clause is left out.
 - **Unknown (null or missing):** never fires ID002 and is not listed in `unknown_okta_statuses`.
 
 Off-hours means a weekend, or outside 07:00-20:00 UTC. SIG002 fires only when the leave date is

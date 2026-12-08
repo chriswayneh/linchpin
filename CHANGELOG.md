@@ -42,6 +42,9 @@ All notable changes to this project are documented here. Format follows
   characters (ending in `...` when cut, never inside a backslash escape), followed by
   `(+K more)` when more values exist. JSON `count` is always the true distinct total; in JSON
   `(+K more)` is the last element of `values`.
+- The unrecognized-Okta-status stderr warning names ID002 only for `identity`. For `signals`,
+  which does not run ID002, the warning ends after
+  `not one of Okta's 8 documented statuses after normalizing (NFKC, strip, uppercase)`.
 
 ### Changed
 - Table and Markdown output show a run-details block first (see Added).
