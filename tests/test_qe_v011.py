@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 
 import pytest
+from conftest import RUN
 
 from linchpin import cli, loader
 from linchpin import loader as loader_mod
@@ -115,8 +116,8 @@ def test_surrogate_is_control():
 
 def test_surrogate_output_encodes():
     f = Finding("ID001", "high", "x\udfffy", "crowd", "r\ud800", {"k": "\ud800"})
-    to_table([f]).encode("utf-8")
-    to_csv([f]).encode("utf-8")
+    to_table([f], RUN).encode("utf-8")
+    to_csv([f], RUN).encode("utf-8")
 
 
 def test_loader_rejects_surrogate(tmp_path):

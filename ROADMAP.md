@@ -14,7 +14,9 @@ escaped findings table. Pulled forward from the correlation and reporting phases
 fix a silent correctness gap and give auditors a shareable report without new inputs.
 v0.2.1 checks every duplicate for ID002: a disabled duplicate fires whatever the file order.
 
-## v0.3: Real exports
+## v0.3: Real exports (in progress)
+Started with run details in every output format (output schema 2) and an incomplete-run
+warning when an expected export file is missing.
 Parsers for native export formats (Entra Graph JSON, Okta CSV/API JSON, Crowd XML/CSV,
 Bitbucket audit log), schema validation, clear parse errors.
 

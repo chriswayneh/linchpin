@@ -1,0 +1,61 @@
+"""Run details attached to every output: schema and tool versions, run time, source hashes."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from . import __version__
+from .loader import FILES
+
+# Output schema version. 1 = the bare findings list/table of 0.1.x and 0.2.x (implicit, never
+# printed). 2 = run details are added to every format and JSON is an envelope object.
+OUTPUT_SCHEMA_VERSION = 2
+
+
+@dataclass(frozen=True)
+class SourceInfo:
+    """One source read for this run: its provider, file name, and SHA-256."""
+
+    provider: str
+    file: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class RunInfo:
+    run_time: datetime
+    sources: tuple[SourceInfo, ...]
+    missing_sources: tuple[str, ...]
+    tool_version: str = __version__
+    schema_version: int = OUTPUT_SCHEMA_VERSION
+
+    @property
+    def incomplete(self) -> bool:
+        return bool(self.missing_sources)
+
+    def run_time_iso(self) -> str:
+        """UTC ISO 8601 with a ``Z`` suffix, whole seconds."""
+        utc = self.run_time.astimezone(timezone.utc)
+        return utc.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def sha256_hex(raw: bytes) -> str:
+    return hashlib.sha256(raw).hexdigest()
+
+
+def canonical_json(value: Any) -> bytes:
+    """Deterministic JSON bytes for in-memory data (demo): sorted keys, compact separators."""
+    return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def demo_sources(data: dict[str, Any]) -> tuple[SourceInfo, ...]:
+    """Source hashes for ``--demo``: no files are read, so hash each generated source's
+    canonical JSON, labeled with the export file name the provider would use."""
+    return tuple(
+        SourceInfo(provider, fname, sha256_hex(canonical_json(data[provider])))
+        for provider, fname in FILES.items()
+    )

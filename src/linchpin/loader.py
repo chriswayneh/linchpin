@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -63,18 +65,36 @@ class LoadError(Exception):
     """Raised when an export is missing or malformed."""
 
 
+@dataclass(frozen=True)
+class LoadedSources:
+    """Which export files were read (provider, file name, SHA-256 of the bytes read) and
+    which expected export files were missing (providers, in FILES order)."""
+
+    read: tuple[tuple[str, str, str], ...]
+    missing: tuple[str, ...]
+
+
 def load_dir(directory: str | Path) -> dict[str, Any]:
+    return load_dir_with_sources(directory)[0]
+
+
+def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], LoadedSources]:
     base = Path(directory)
     if not base.is_dir():
         raise LoadError(f"data directory not found: {base}")
     data: dict[str, Any] = {}
+    read: list[tuple[str, str, str]] = []
+    missing: list[str] = []
     for key, fname in FILES.items():
         path = base / fname
         if not path.exists():
             data[key] = {"users": [], "events": []} if key == "bitbucket" else []
+            missing.append(key)
             continue
+        raw = _read_capped(path)
+        read.append((key, fname, hashlib.sha256(raw).hexdigest()))
         try:
-            data[key] = json.loads(_read_capped(path).decode("utf-8"))
+            data[key] = json.loads(raw.decode("utf-8"))
         except UnicodeDecodeError as exc:
             raise LoadError(f"{path}: not valid UTF-8 (byte offset {exc.start})") from exc
         except UnicodeError as exc:
@@ -105,7 +125,7 @@ def load_dir(directory: str | Path) -> dict[str, Any]:
     ]
     for fname, section, entries in sections:
         _validate_entries(fname, section, entries)
-    return data
+    return data, LoadedSources(tuple(read), tuple(missing))
 
 
 def _read_capped(path: Path) -> bytes:

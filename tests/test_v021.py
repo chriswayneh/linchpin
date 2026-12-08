@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import RUN
 
 from linchpin import loader, output, rules
 from linchpin.models import Finding
@@ -121,7 +122,7 @@ def test_table_width_is_capped():
         Finding("ID001", "high", long_user, "crowd", "r", {}),
         Finding("ID001", "high", "s@x.com", "crowd", "r", {}),
     ]
-    out = to_table(fs)
+    out = to_table(fs, RUN)
     short = [ln for ln in out.splitlines() if "s@x.com" in ln and "evidence" not in ln][0]
     assert len(short) < 200
     assert long_user in out  # never truncated, only not used for padding
@@ -200,12 +201,17 @@ def test_version_021_docs():
     assert __version__ == "0.2.1"
     assert 'version = "0.2.1"' in (root / "pyproject.toml").read_text()
     assert "## [0.2.1] - 2026-10-15" in (root / "CHANGELOG.md").read_text()
-    assert "Unreleased" not in (root / "CHANGELOG.md").read_text()
+    # v0.3.0 is the only unreleased section; the 0.2.1 section stays dated.
+    changelog_all = (root / "CHANGELOG.md").read_text()
+    assert changelog_all.count("Unreleased") == 1
+    assert "## [0.3.0] - Unreleased" in changelog_all
     readme = (root / "README.md").read_text()
     assert "fires if any of them is" in readme and "incomplete" in readme
     assert "release-v0.2.1-blue" in readme and "releases/tag/v0.2.1" in readme
     assert "release-v0.2.0" not in readme and "releases/tag/v0.2.0" not in readme
-    assert "Real output from v0.2.1." in readme and "Real output from v0.2.0" not in readme
+    # The sample is now from the unreleased v0.3.0 tree (it shows the v0.3 run details).
+    assert "Real output from the unreleased v0.3.0 development tree" in readme
+    assert "Real output from v0.2.0" not in readme
     assert "linchpin.git@v0.2.1" in readme and "linchpin.git@v0.2.0" not in readme
     assert "linchpin.git@main" not in readme
     assert "used_for_matching" not in readme and "`first_index`" in readme

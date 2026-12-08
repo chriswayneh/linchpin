@@ -3,6 +3,23 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [0.3.0] - Unreleased
+
+### Added
+- Run details in every output format: `schema_version` (2), `tool_version`, `run_time`,
+  `incomplete`, `missing_sources`, and `sources` (provider, file name and SHA-256 for each
+  source read). `run_time` is the reference time the rules used (`--now`, else the demo epoch,
+  else the current UTC time), UTC ISO 8601 in whole seconds. With `--data`, the SHA-256 is of
+  the file bytes; with `--demo`, of the generated source's canonical JSON.
+- Missing export files in `--data DIR`: one stderr warning
+  (`linchpin: warning: incomplete run: missing export file(s): ...`) and `incomplete: true`
+  with the missing providers. The exit code stays 0.
+
+### Changed
+- JSON output schema 2: the top level is an object with the run details and a `findings`
+  list (schema 1, v0.1.x and v0.2.x, was the bare findings list). CSV starts with `#` comment
+  lines carrying the run details; table and Markdown show a run-details block first.
+
 ## [0.2.1] - 2026-10-15
 
 ### Fixed

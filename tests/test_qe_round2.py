@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import RUN, findings_csv
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -98,11 +99,11 @@ def test_safe_cell_strips_nul_and_controls():
 @given(st.text())
 def test_csv_roundtrip_property(value):
     f = Finding("ID001", "high", value, "crowd", value, {"k": value})
-    rows = list(csv.reader(io.StringIO(to_csv([f]))))
+    rows = list(csv.reader(io.StringIO(findings_csv(to_csv([f], RUN)))))
     assert len(rows) == 2
     cell = rows[1][2]
     assert not any(ord(c) < 32 or ord(c) == 127 for c in cell if c not in "\t\n\r")
-    assert "\x00" not in to_csv([f])
+    assert "\x00" not in to_csv([f], RUN)
     assert cell[:1] not in ("=", "+", "-", "@")
 
 

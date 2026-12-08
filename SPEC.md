@@ -20,14 +20,24 @@ and flag identity-hygiene and insider-risk signals for IAM / security teams.
 
 ## Inputs
 `--demo` (seeded fake data) or `--data DIR` containing `entra.json`, `okta.json`,
-`crowd.json`, `bitbucket.json`. Users are correlated by normalized email.
+`crowd.json`, `bitbucket.json`. Users are correlated by normalized email. A missing export
+file is treated as empty and makes the run incomplete (a stderr warning and `incomplete` in
+the output); it is not an error.
 
 ## Outputs
 `--format table` (default), `json`, `csv`, `markdown` (summary counts plus a findings table,
 escaped so exported values cannot inject HTML, links or table breaks).
 
+Every format begins with run details: `schema_version` (2 since v0.3.0), `tool_version`,
+`run_time` (the reference time the rules used: `--now`, else the demo epoch, else the current
+UTC time), `incomplete` with `missing_sources`, and `sources` (provider, file name, SHA-256 of
+each source read; for `--demo`, of the generated source's canonical JSON). JSON output schema 2
+is an object with these fields and a `findings` list; schema 1 (v0.1.x, v0.2.x) was the bare
+findings list. CSV puts the run details on `#` comment lines before the header.
+
 ## Exit codes
-- `0`: success, with or without findings (finding-based gating is planned for v0.6).
+- `0`: success, with or without findings, including incomplete runs with missing export files
+  (finding-based gating is planned for v0.6).
 - `2`: usage errors (bad arguments or flag values, invalid or too early `--now`) and load errors
   (unreadable, oversized or malformed exports).
 - `1`: only on an unexpected crash (uncaught exception); never returned on purpose.

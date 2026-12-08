@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import RUN
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -110,12 +111,12 @@ def test_control_chars_cli_exit_2(tmp_path, capsys):
 # 3) to_table never emits raw control chars (terminal escape injection)
 def test_table_strips_terminal_escapes():
     f = Finding("ID001", "high", "evil\x1b[2J\x1b]0;pwn\x07", "crowd\r", "r\x00", {"k": "\x1b"})
-    out = to_table([f])
+    out = to_table([f], RUN)
     assert not any(ord(c) < 32 and c != "\n" or ord(c) == 127 for c in out)
     assert "evil[2J]0;pwn" in out
 
 
 @given(st.text())
 def test_table_property_no_control_chars(value):
-    out = to_table([Finding("ID001", "high", value, value, value, {"v": value})])
+    out = to_table([Finding("ID001", "high", value, value, value, {"v": value})], RUN)
     assert not any(ord(c) < 32 and c != "\n" or ord(c) == 127 for c in out)
