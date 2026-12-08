@@ -5,6 +5,7 @@ import runpy
 from datetime import datetime, timezone
 
 import pytest
+from conftest import RUN, findings_csv
 
 from linchpin import cli
 from linchpin.demo import DEMO_NOW, generate
@@ -143,14 +144,14 @@ def test_parse_ts_naive_and_empty():
 
 def test_outputs():
     f = Finding("ID001", "high", "=cmd@x.com", "crowd", "r, with comma", {"k": 1})
-    data = json.loads(to_json([f]))
-    assert data[0]["evidence"] == {"k": 1}
-    rows = list(csv.reader(io.StringIO(to_csv([f]))))
+    data = json.loads(to_json([f], RUN))
+    assert data["findings"][0]["evidence"] == {"k": 1}
+    rows = list(csv.reader(io.StringIO(findings_csv(to_csv([f], RUN)))))
     assert rows[0][0] == "rule_id"
     assert rows[1][2] == "'=cmd@x.com"
     assert rows[1][4] == "r, with comma"
-    assert "evidence:" in to_table([f])
-    assert to_table([]) == "No findings."
+    assert "evidence:" in to_table([f], RUN)
+    assert to_table([], RUN).endswith("\n\nNo findings.")
 
 
 def test_loader(tmp_path):
@@ -202,7 +203,10 @@ def test_cli_data_dir(tmp_path, capsys):
         )
         == 0
     )
-    assert {f["rule_id"] for f in json.loads(capsys.readouterr().out)} == {"SIG001", "SIG002"}
+    assert {f["rule_id"] for f in json.loads(capsys.readouterr().out)["findings"]} == {
+        "SIG001",
+        "SIG002",
+    }
     assert cli.main(["identity", "--data", str(tmp_path)]) == 0
 
 

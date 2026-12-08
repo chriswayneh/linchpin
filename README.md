@@ -67,6 +67,67 @@ SIG001   high      chloe.garcia@example.com  bitbucket
 `--demo` uses seeded fake users on `example.com` across all four sources, so no tenant or
 export is needed. The same seed always gives the same output.
 
+### Unreleased v0.3.0 (main)
+This branch has the unreleased v0.3.0 work. Its output starts with a **Run details** block
+(output schema 2); see [Output formats](#output-formats).
+
+```bash
+pip install git+https://github.com/chriswayneh/linchpin.git@main
+linchpin identity --demo
+linchpin signals --demo
+```
+
+Real output from unreleased v0.3.0 (main), trimmed the same way:
+
+```text
+$ linchpin identity --demo
+Run details
+  schema_version:  2
+  tool_version:    0.2.1
+  run_time:        2026-10-01T15:00:00Z
+  incomplete:      no
+  sources:
+    entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
+    okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
+    crowd      crowd.json      263be05d02937de73430326d46c7cd4d12d5ac70a4f3ecebfa2f498d9ee42e73
+    bitbucket  bitbucket.json  98c9ccb042aad655e0e24bd3a1377b920d0524bcbecb376dce6767699fa68e32
+
+RULE_ID  SEVERITY  USER                          SOURCE
+-------  --------  ----------------------------  ---------
+ID004    critical  hugo.evans@example.com        okta
+ID004    critical  isla.hughes@example.com       entra
+ID001    high      contractor.old@example.com    bitbucket
+ID001    high      svc.legacy-build@example.com  crowd
+ID002    high      ben.adams@example.com         bitbucket
+ID002    high      ben.adams@example.com         crowd
+ID002    high      dev.adams@example.com         bitbucket
+ID002    high      dev.adams@example.com         crowd
+ID002    high      hugo.adams@example.com        bitbucket
+ID002    high      hugo.adams@example.com        crowd
+ID003    medium    dev.chen@example.com          crowd
+ID003    medium    sam.nguyen@example.com        okta
+ID005    medium    hugo.adams@example.com        okta
+13 finding(s).
+
+$ linchpin signals --demo
+Run details
+  schema_version:  2
+  tool_version:    0.2.1
+  run_time:        2026-10-01T15:00:00Z
+  incomplete:      no
+  sources:
+    entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
+    okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
+    crowd      crowd.json      263be05d02937de73430326d46c7cd4d12d5ac70a4f3ecebfa2f498d9ee42e73
+    bitbucket  bitbucket.json  98c9ccb042aad655e0e24bd3a1377b920d0524bcbecb376dce6767699fa68e32
+
+RULE_ID  SEVERITY  USER                      SOURCE
+-------  --------  ------------------------  ---------
+SIG002   critical  ben.adams@example.com     bitbucket
+SIG001   high      chloe.garcia@example.com  bitbucket
+2 finding(s).
+```
+
 ### Install
 ```bash
 git clone https://github.com/chriswayneh/linchpin.git
@@ -144,8 +205,15 @@ time.
 #### Input files
 
 With `--data DIR`, missing files are treated as empty, so results for that source are
-incomplete: check that all four exports are present. Users are correlated by normalized
-(trimmed, lowercased) email: Entra `mail`, else `userPrincipalName`; Okta `email`, else `login`.
+incomplete. linchpin then prints one warning on stderr
+(`linchpin: warning: incomplete run: missing export file(s): ...`) and marks the run
+`incomplete` in every output format, listing the missing sources. The exit code stays 0.
+"Missing" means the directory entry does not exist. An export that is present but cannot be
+reached is a load error (exit 2) instead: a dangling symlink (`broken symlink (target does not
+exist)`), a symlink loop, or permission denied (`cannot access (...)`).
+
+Users are correlated by normalized (trimmed, lowercased) email: Entra `mail`, else
+`userPrincipalName`; Okta `email`, else `login`.
 Times are evaluated in UTC.
 
 **Duplicate identities:** if several records in one export normalize to the same email, ID005
@@ -159,7 +227,32 @@ identifier the source correlates on (Entra `mail`/`userPrincipalName`, Okta `ema
 #### Output formats
 
 `table` (default), `json`, `csv`, and `markdown`: a report with summary counts by severity and
-by rule, then a findings table. In Markdown output, control characters and Unicode line
+by rule, then a findings table. Every format starts with a **Run details** block:
+
+- `schema_version`: the output schema version (`2` since v0.3.0; v0.1.x and v0.2.x output is
+  schema 1, which was never printed).
+- `tool_version`: the linchpin version that produced the output.
+- `run_time`: the reference time the rules used, UTC ISO 8601 in whole seconds: `--now` if
+  given, else the demo epoch `2026-10-01T15:00:00Z` with `--demo`, else the current UTC time
+  with `--data`.
+- `incomplete` and `missing_sources`: `incomplete` is `yes`/`true` when an expected export file
+  (`entra.json`, `okta.json`, `crowd.json`, `bitbucket.json`) was missing from `--data DIR`.
+  `missing_sources` lists the missing providers. `--demo` is always complete.
+- `sources`: each source that was read, with its provider, file name (not a path) and SHA-256.
+  With `--data`, the hash is of the exact file bytes. With `--demo`, no files are read, so the
+  hash is of the generated source's canonical JSON (sorted keys, compact separators), labeled
+  with the export file name that provider would use.
+
+Placement per format: table output prints a `Run details` block before the findings table;
+Markdown has a `## Run details` section before `## Summary`; CSV starts with `#` comment lines
+before the header row. To read the CSV findings, skip those lines: in pandas use
+`pandas.read_csv(path, comment='#')`; in Python's `csv` module filter out rows whose first
+field starts with `#`; in a spreadsheet, delete the rows that start with `#`. JSON is an object
+(output schema 2) with `schema_version`, `tool_version`, `run_time`, `incomplete`,
+`missing_sources`, `sources` and `findings`, where `findings` is the list that v0.2.x printed
+as the whole document.
+
+In Markdown output, control characters and Unicode line
 separators are removed, `&`, `<` and `>` become HTML entities, Markdown syntax characters
 (including `|`) are backslash-escaped, and `:`, `.`, `/` and `@` are written as character
 references (with an invisible word joiner) so GitHub and linkify renderers create no autolinks,
@@ -191,7 +284,7 @@ user.
 ### Exit codes
 | Code | Meaning |
 |---|---|
-| 0 | Success, with or without findings |
+| 0 | Success, with or without findings, including incomplete runs (missing export files) |
 | 1 | Not used on purpose: only an unexpected internal error (uncaught exception) |
 | 2 | Usage error (bad arguments, out-of-range flags, bad or too early `--now`), or a load error |
 
@@ -233,12 +326,13 @@ flowchart LR
 
 | Module | Role | Imports (linchpin modules) |
 |---|---|---|
-| `cli.py` | Arguments, `--now` checks, runs commands, exit codes | the other five |
+| `cli.py` | Arguments, `--now` checks, runs commands, exit codes | the other six |
 | `loader.py` | Reads and validates `--data` exports | `models` |
 | `demo.py` | Generates deterministic fake exports | (none) |
 | `models.py` | `Finding`, timestamp and email normalization, control-character helpers | (none) |
 | `rules.py` | The seven detection rules | `models` |
-| `output.py` | Renders findings as table, JSON, CSV or Markdown | `models` |
+| `output.py` | Renders run details + findings (table/JSON/CSV/Markdown) | `models`, `runinfo` |
+| `runinfo.py` | Run details: schema and tool versions, run time, source hashes | `loader` |
 
 ## Built with
 

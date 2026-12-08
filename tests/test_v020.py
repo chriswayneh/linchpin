@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import RUN
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -119,20 +120,20 @@ def test_markdown_summary_counts():
         Finding("ID001", "high", "b@x.com", "crowd", "r", {}),
         Finding("ID004", "critical", "c@x.com", "okta", "r", {}),
     ]
-    md = to_markdown(fs)
+    md = to_markdown(fs, RUN)
     assert "| critical | 1 |" in md and "| high | 2 |" in md
     assert "| ID001 | 2 |" in md and "| ID004 | 1 |" in md
     assert "3 finding(s)" in md
 
 
 def test_markdown_empty():
-    md = to_markdown([])
+    md = to_markdown([], RUN)
     assert "No findings." in md and "| Rule |" not in md
 
 
 def test_markdown_escaping():
     evil = "a|b<script>alert(1)</script>`x`*y*_z_[l](javascript:x)\x1b[2J\u202e\r\nnext"
-    md = to_markdown([Finding("ID001", "high", evil, "crowd", evil, {"k": evil})])
+    md = to_markdown([Finding("ID001", "high", evil, "crowd", evil, {"k": evil})], RUN)
     rows = [line for line in md.splitlines() if line.startswith("| ID001 | high |")]
     assert len(rows) == 1
     row = rows[0]
@@ -145,7 +146,7 @@ def test_markdown_escaping():
 
 @given(st.text())
 def test_markdown_property_one_row_per_finding(value):
-    md = to_markdown([Finding("ID001", "high", value, value, value, {"v": value})])
+    md = to_markdown([Finding("ID001", "high", value, value, value, {"v": value})], RUN)
     rows = [line for line in md.splitlines() if line.startswith("| ID001 | high |")]
     assert len(rows) == 1
     assert "<" not in rows[0] and ">" not in rows[0]

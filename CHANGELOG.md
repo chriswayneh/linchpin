@@ -3,6 +3,34 @@
 All notable changes to this project are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [0.3.0] - Unreleased
+
+### Breaking
+- JSON output schema 1 to 2: the top level is now an object with the run details and a
+  `findings` list. In schema 1 (v0.1.x and v0.2.x) the top level was the bare findings list.
+  Consumers that iterate the JSON document must read `document["findings"]`.
+- CSV output starts with `#` comment lines carrying the run details, before the header row.
+  Readers must skip them, e.g. `pandas.read_csv(path, comment='#')`, or delete the `#` rows in
+  a spreadsheet.
+
+### Added
+- Run details in every output format: `schema_version` (2), `tool_version`, `run_time`,
+  `incomplete`, `missing_sources`, and `sources` (provider, file name and SHA-256 for each
+  source read). `run_time` is the reference time the rules used (`--now`, else the demo epoch,
+  else the current UTC time), UTC ISO 8601 in whole seconds. With `--data`, the SHA-256 is of
+  the file bytes; with `--demo`, of the generated source's canonical JSON.
+- Missing export files in `--data DIR`: one stderr warning
+  (`linchpin: warning: incomplete run: missing export file(s): ...`) and `incomplete: true`
+  with the missing providers. The exit code stays 0.
+
+### Changed
+- Table and Markdown output show a run-details block first (see Added).
+
+### Fixed
+- An export that is present but unreachable is no longer reported as missing with exit 0. A
+  dangling symlink, a symlink loop, or a permission error on the export is a load error
+  (exit 2) with a clear message. Only an absent directory entry counts as missing.
+
 ## [0.2.1] - 2026-10-15
 
 ### Fixed

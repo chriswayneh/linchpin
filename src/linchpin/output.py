@@ -7,6 +7,7 @@ import io
 import json
 
 from .models import Finding, strip_control
+from .runinfo import RunInfo
 
 # Table columns pad to at most this many characters; longer values overflow (never truncated).
 TABLE_MAX_WIDTH = 60
@@ -18,8 +19,35 @@ def _evidence_str(f: Finding) -> str:
     return json.dumps(f.evidence, sort_keys=True, separators=(",", ":"))
 
 
-def to_json(findings: list[Finding]) -> str:
-    return json.dumps([f.to_dict() for f in findings], indent=2, sort_keys=True)
+def _incomplete_text(run: RunInfo) -> str:
+    if not run.incomplete:
+        return "no"
+    return "yes (missing sources: " + ", ".join(run.missing_sources) + ")"
+
+
+def _run_fields(run: RunInfo) -> list[tuple[str, str]]:
+    return [
+        ("schema_version", str(run.schema_version)),
+        ("tool_version", run.tool_version),
+        ("run_time", run.run_time_iso()),
+        ("incomplete", "yes" if run.incomplete else "no"),
+        ("missing_sources", ", ".join(run.missing_sources) or "(none)"),
+    ]
+
+
+def to_json(findings: list[Finding], run: RunInfo) -> str:
+    doc = {
+        "schema_version": run.schema_version,
+        "tool_version": run.tool_version,
+        "run_time": run.run_time_iso(),
+        "incomplete": run.incomplete,
+        "missing_sources": list(run.missing_sources),
+        "sources": [
+            {"provider": s.provider, "file": s.file, "sha256": s.sha256} for s in run.sources
+        ],
+        "findings": [f.to_dict() for f in findings],
+    }
+    return json.dumps(doc, indent=2, sort_keys=True)
 
 
 def _safe_cell(value: str) -> str:
@@ -30,8 +58,13 @@ def _safe_cell(value: str) -> str:
     return "'" + value if value.lstrip()[:1] in ("=", "+", "-", "@") else value
 
 
-def to_csv(findings: list[Finding]) -> str:
+def to_csv(findings: list[Finding], run: RunInfo) -> str:
+    # Run details are '#' comment lines before the header. '#' cannot start a data row:
+    # every finding row starts with a rule id (ID.../SIG...).
+    lines = [f"# {k}: {v}" for k, v in _run_fields(run)]
+    lines += [f"# source: {s.provider} {s.file} sha256={s.sha256}" for s in run.sources]
     buf = io.StringIO()
+    buf.write("".join(line + "\n" for line in lines))
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(COLUMNS)
     for f in findings:
@@ -44,9 +77,27 @@ def to_csv(findings: list[Finding]) -> str:
     return buf.getvalue()
 
 
-def to_table(findings: list[Finding]) -> str:
+def _run_block_table(run: RunInfo) -> list[str]:
+    out = ["Run details"]
+    for key, value in _run_fields(run):
+        if key == "missing_sources":
+            continue  # shown inside the incomplete line
+        if key == "incomplete":
+            value = _incomplete_text(run)
+        out.append(f"  {key + ':':<16} {value}")
+    out.append("  sources:")
+    if not run.sources:
+        out.append("    (none read)")
+    for s in run.sources:
+        out.append(f"    {s.provider:<9}  {s.file:<14}  {s.sha256}")
+    out.append("")
+    return out
+
+
+def to_table(findings: list[Finding], run: RunInfo) -> str:
+    head_block = _run_block_table(run)
     if not findings:
-        return "No findings."
+        return "\n".join([*head_block, "No findings."])
     # Defense in depth: never write raw control chars (terminal escape injection).
     rows = [
         [strip_control(str(c)) for c in (f.rule_id, f.severity, f.user, f.source, f.reason)]
@@ -60,7 +111,7 @@ def to_table(findings: list[Finding]) -> str:
         out.append("  ".join(c.ljust(w) for c, w in zip(r, widths, strict=True)).rstrip())
         out.append(f"    evidence: {strip_control(_evidence_str(f))}")
     out.append(f"\n{len(findings)} finding(s).")
-    return "\n".join(out)
+    return "\n".join([*head_block, *out])
 
 
 _SEVERITIES = ("critical", "high", "medium", "low")
@@ -84,8 +135,20 @@ def _md_cell(value: object) -> str:
     return "".join(_MD_ENTITIES.get(c) or _MD_ESCAPE.get(c, c) for c in text)
 
 
-def to_markdown(findings: list[Finding]) -> str:
-    out = ["# linchpin report", "", "## Summary", ""]
+def _run_block_markdown(run: RunInfo) -> list[str]:
+    out = ["## Run details", "", "| Field | Value |", "|---|---|"]
+    for key, value in _run_fields(run):
+        out.append(f"| {key} | {_md_cell(value)} |")
+    out += ["", "| Provider | File | SHA-256 |", "|---|---|---|"]
+    for s in run.sources:
+        out.append(f"| {_md_cell(s.provider)} | {_md_cell(s.file)} | {_md_cell(s.sha256)} |")
+    if not run.sources:
+        out.append("| (none read) | | |")
+    return [*out, ""]
+
+
+def to_markdown(findings: list[Finding], run: RunInfo) -> str:
+    out = ["# linchpin report", "", *_run_block_markdown(run), "## Summary", ""]
     if not findings:
         out.append("No findings.")
         return "\n".join(out) + "\n"

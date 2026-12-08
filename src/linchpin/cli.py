@@ -9,10 +9,11 @@ from datetime import datetime, timedelta, timezone
 
 from . import __version__
 from .demo import DEMO_NOW, generate
-from .loader import LoadError, load_dir
+from .loader import FILES, LoadError, load_dir_with_sources
 from .models import parse_ts
 from .output import RENDERERS
 from .rules import identity_findings, signal_findings
+from .runinfo import RunInfo, SourceInfo, demo_sources
 
 
 def _int_min(minimum: int) -> Callable[[str], int]:
@@ -73,13 +74,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             now = now or DEMO_NOW
             try:
                 data = generate(seed=args.seed, users=args.users, now=now)
+                sources: tuple[SourceInfo, ...] = demo_sources(data)
+                missing: tuple[str, ...] = ()
             except OverflowError:
                 # Demo data is dated up to ~200 days before --now; any offset that falls
                 # outside datetime's range is reported as a bad --now (exit 2).
                 parser.error(f"--now {args.now!r} is too early to generate demo data")
         else:
             now = now or datetime.now(timezone.utc)
-            data = load_dir(args.data)
+            data, loaded = load_dir_with_sources(args.data)
+            sources = tuple(SourceInfo(*entry) for entry in loaded.read)
+            missing = loaded.missing
     except LoadError as exc:
         print(f"linchpin: error: {exc}", file=sys.stderr)
         return 2
@@ -93,7 +98,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             mass_threshold=args.mass_threshold,
             leaver_window_days=args.leaver_window_days,
         )
-    print(RENDERERS[args.format](findings))
+    run = RunInfo(run_time=now, sources=sources, missing_sources=missing)
+    if run.incomplete:
+        print(
+            "linchpin: warning: incomplete run: missing export file(s): "
+            + ", ".join(FILES[p] for p in run.missing_sources)
+            + "; results for those sources are empty, not clean",
+            file=sys.stderr,
+        )
+    print(RENDERERS[args.format](findings, run))
     return 0
 
 
