@@ -78,7 +78,13 @@ def test_fixture_dir_findings(capsys):
     code, out, err = cli_run(capsys, FIXTURES)
     assert code == 0
     doc = json.loads(out)
-    assert doc["incomplete"] is False
+    # carol.nomfa is enabled and missing from the MFA report, so privilege is unknown (Red Team M1)
+    assert doc["incomplete"] is True
+    assert doc["incomplete_reasons"] == [
+        "entra mfa report: 1 enabled user(s) missing (ID004 not evaluated)"
+    ]
+    assert doc["privilege_unknown"] == {"count": 1, "values": ["'carol.nomfa@example.com'"]}
+    assert doc["privilege_unknown_disabled"] == 1  # frank.disabled
     got = sorted((f["rule_id"], f["user"], f["reason"]) for f in doc["findings"])
     assert got == [
         ("ID002", "frank.disabled@example.com", "Disabled in IdP but still active in an app"),
@@ -790,8 +796,7 @@ def test_warning_users_pages_all_have_next_link(tmp_path, capsys):
     write(tmp_path, entra=env([user(signInActivity=None)], **{"@odata.nextLink": link}),
           entra_mfa=env([reg()]))  # fmt: skip
     assert warnings(capsys, tmp_path) == [
-        "linchpin: warning: Entra users export looks incomplete: the last page has "
-        "@odata.nextLink, so there are more pages"
+        "linchpin: warning: Entra users export looks incomplete: every page has @odata.nextLink"
     ]
 
 
@@ -800,8 +805,8 @@ def test_warning_report_pages_all_have_next_link(tmp_path, capsys):
     write(tmp_path, entra=env([user(signInActivity=None)]),
           entra_mfa=env([reg()], **{"@odata.nextLink": link}))  # fmt: skip
     assert warnings(capsys, tmp_path) == [
-        "linchpin: warning: Entra MFA registration report looks incomplete: the last page has "
-        "@odata.nextLink, so there are more pages"
+        "linchpin: warning: Entra MFA registration report looks incomplete: every page has "
+        "@odata.nextLink"
     ]
 
 

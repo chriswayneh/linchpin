@@ -1,7 +1,8 @@
 """v0.3 PR4 follow-up (Q5): an unfinished @odata.nextLink chain marks the run incomplete.
 
-The chain is unfinished when the last page in read order (entra.json, then sorted
-entra-users-*.json; same for the report) still has an @odata.nextLink. The run details get a new
+A chain is unfinished unless exactly one of its pages has no @odata.nextLink, whatever the
+file order (Red Team Info 1 replaced the earlier last-page-in-read-order rule). The run
+details get a new
 additive list ``incomplete_reasons`` (schema 2 stays 2), and ``incomplete`` is true when it or
 ``missing_sources`` is non-empty. The stderr warning stays.
 """
@@ -13,16 +14,13 @@ import json
 from test_v030_entra_graph import ID1, ID2, cli_run, env, reg, user, write
 
 LINK = "https://graph.microsoft.com/v1.0/users?$skiptoken=FICTIONAL"
-USERS_REASON = "entra users (paging incomplete)"
-REPORT_REASON = "entra mfa report (paging incomplete)"
-USERS_WARNING = (
-    "linchpin: warning: Entra users export looks incomplete: the last page has "
-    "@odata.nextLink, so there are more pages"
-)
-REPORT_WARNING = (
-    "linchpin: warning: Entra MFA registration report looks incomplete: the last page has "
-    "@odata.nextLink, so there are more pages"
-)
+# Red Team Info 1: order-independent. Exactly one page without @odata.nextLink = complete.
+ALL_LINKED = "every page has @odata.nextLink"
+USERS_REASON = f"entra users (paging incomplete: {ALL_LINKED})"
+REPORT_REASON = f"entra mfa report (paging incomplete: {ALL_LINKED})"
+USERS_MULTI = "entra users (paging incomplete: 2 pages have no @odata.nextLink)"
+USERS_WARNING = f"linchpin: warning: Entra users export looks incomplete: {ALL_LINKED}"
+REPORT_WARNING = f"linchpin: warning: Entra MFA registration report looks incomplete: {ALL_LINKED}"
 
 
 def linked(rows):
@@ -128,8 +126,8 @@ def test_both_chains_unfinished_listed_in_order(tmp_path, capsys):
     assert USERS_WARNING in lines and REPORT_WARNING in lines
 
 
-def test_only_the_last_page_in_sorted_order_counts(tmp_path, capsys):
-    # entra.json has no nextLink but the later page does: unfinished.
+def test_terminal_page_first_and_later_page_linked_is_complete(tmp_path, capsys):
+    # entra.json has no nextLink, the later page has one: exactly one terminal page.
     base(
         tmp_path,
         entra=env([plain_user()]),
@@ -137,7 +135,7 @@ def test_only_the_last_page_in_sorted_order_counts(tmp_path, capsys):
         entra_mfa=env([plain_reg(), plain_reg(ID2, "b")]),
     )
     doc, _ = run_json(capsys, tmp_path)
-    assert doc["incomplete_reasons"] == [USERS_REASON]
+    assert doc["incomplete_reasons"] == []
 
 
 def test_extra_pages_are_sorted_by_name(tmp_path, capsys):
@@ -147,22 +145,35 @@ def test_extra_pages_are_sorted_by_name(tmp_path, capsys):
         entra=linked([plain_user()]),
         entra_users_a=linked([plain_user(ID2, "b")]),
         entra_users_b=env([plain_user("00000000-0000-4000-8000-000000000003", "c")]),
-        entra_mfa=env([plain_reg()]),
+        entra_mfa=env(
+            [
+                plain_reg(),
+                plain_reg(ID2, "b"),
+                plain_reg("00000000-0000-4000-8000-000000000003", "c"),
+            ]
+        ),
     )
     doc, _ = run_json(capsys, tmp_path)
     assert doc["incomplete_reasons"] == []
 
 
-def test_sorted_order_last_extra_page_linked(tmp_path, capsys):
+def test_two_terminal_pages_are_incomplete(tmp_path, capsys):
     base(
         tmp_path,
         entra=linked([plain_user()]),
         entra_users_a=env([plain_user(ID2, "b")]),
         entra_users_b=linked([plain_user("00000000-0000-4000-8000-000000000003", "c")]),
-        entra_mfa=env([plain_reg()]),
+        entra_mfa=env(
+            [
+                plain_reg(),
+                plain_reg(ID2, "b"),
+                plain_reg("00000000-0000-4000-8000-000000000003", "c"),
+            ]
+        ),
     )
     doc, _ = run_json(capsys, tmp_path)
-    assert doc["incomplete_reasons"] == [USERS_REASON]
+    # entra.json linked, a terminal, b linked: one terminal page -> complete
+    assert doc["incomplete_reasons"] == []
 
 
 # ---- combined with missing export files, other inputs, other command --------------------
@@ -246,7 +257,11 @@ def test_csv_comment_line(tmp_path, capsys):
 def test_markdown_reasons_row_is_escaped(tmp_path, capsys):
     base(tmp_path, entra=linked([plain_user()]), entra_mfa=env([plain_reg()]))
     _, out, _ = cli_run(capsys, tmp_path, "identity", "markdown")
-    assert r"| incomplete_reasons | entra users \(paging incomplete\) |" in out
+    rows = [x for x in out.splitlines() if x.startswith("| incomplete_reasons |")]
+    assert rows == [
+        "| incomplete_reasons | entra users \\(paging incomplete&#58;&#8288; every page has "
+        "&#64;&#8288;odata&#46;&#8288;nextLink\\) |"
+    ]
     assert "| incomplete | yes |" in out
 
 
@@ -264,7 +279,10 @@ def test_csv_and_markdown_join_two_reasons_with_semicolon(tmp_path, capsys):
     assert [f"# incomplete_reasons: {both}"] in comments
     _, out, _ = cli_run(capsys, tmp_path, "identity", "markdown")
     escaped = both.replace("(", r"\(").replace(")", r"\)")
-    assert f"| incomplete_reasons | {escaped} |" in out
+    escaped = escaped.replace(": ", "&#58;&#8288; ").replace("@", "&#64;&#8288;")
+    escaped = escaped.replace("odata.", "odata&#46;&#8288;")
+    rows = [x for x in out.splitlines() if x.startswith("| incomplete_reasons |")]
+    assert rows == [f"| incomplete_reasons | {escaped} |"]
 
 
 def test_table_missing_file_and_paging_together(tmp_path, capsys):

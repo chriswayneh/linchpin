@@ -38,11 +38,22 @@ Mapping: `mfaRegistered` from `isMfaRegistered`, `isPrivileged` from `isAdmin` (
 `lastSignInDateTime` and `lastNonInteractiveSignInDateTime`; a null value is never signed in. A
 user missing from the report has unknown MFA and unknown privilege (not privileged, so ID004
 does not evaluate it); the CLI warns on stderr. Every file is read with the same safety checks
-and listed in `sources` with its SHA-256. If the last page of the users export or of the report
-(in read order: `entra.json` first, then sorted extra pages) still has an `@odata.nextLink`, the
-run is incomplete: `incomplete` is true and `incomplete_reasons` lists
-`entra users (paging incomplete)` and/or `entra mfa report (paging incomplete)`, next to the
-stderr warning. `lastSuccessfulSignInDateTime` was added on 1 December 2023 and not backfilled,
+and listed in `sources` with its SHA-256. Each page chain (users export, report) must have exactly one page without an
+`@odata.nextLink`, whatever the file order. If every page has one, or more than one page has
+none, the run is incomplete: `incomplete` is true and `incomplete_reasons` lists
+`entra users (paging incomplete: <why>)` and/or `entra mfa report (paging incomplete: <why>)`,
+next to the stderr warning. A missing middle page is not detectable when the last page is
+present. Zero-padded extra page names (`entra-users-01.json`) are recommended so name order
+matches page order. Unknown privilege: enabled Entra accounts (`accountEnabled` true or null)
+whose `isPrivileged` is missing or null are listed in the run-details field `privilege_unknown`
+(`count` and `values`, capped and escaped like `unknown_okta_statuses`), and make the run
+incomplete with `entra mfa report missing (ID004 not evaluated)` (no report supplied but
+Graph-shaped users were) or `entra mfa report: N enabled user(s) missing (ID004 not evaluated)`.
+Disabled accounts with unknown privilege are only counted in `privilege_unknown_disabled`. The
+simple array is affected only where its own `isPrivileged` is missing or null. There are no
+per-account findings for unknown privilege. A report-only row still counts as an Entra identity
+and suppresses ID001 for that email. Files in `--data DIR` whose names differ from an export
+file name only in letter case are not read and are named in a stderr warning. `lastSuccessfulSignInDateTime` was added on 1 December 2023 and not backfilled,
 so a user whose last sign-in is older is reported as never signed in; this still fires ID003 at
 the same severity. See the README for the full rules.
 

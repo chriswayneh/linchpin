@@ -89,6 +89,8 @@ Run details
   unknown_okta_statuses: 0
   mfa_unknown:     0
   never_signed_in: 0
+  privilege_unknown: 0
+  privilege_unknown_disabled: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -119,6 +121,8 @@ Run details
   unknown_okta_statuses: 0
   mfa_unknown:     0
   never_signed_in: 0
+  privilege_unknown: 0
+  privilege_unknown_disabled: 0
   sources:
     entra      entra.json      10aeef93b5dce8e0bfa14cbbc819e46140a31d5363ebd61941d58fe717e6bdbd
     okta       okta.json       952eb3b36409a985046d0680b0fe9987a34b3a7a710e16f1a88ee7e1be08128e
@@ -277,15 +281,45 @@ no `id` does `userPrincipalName` decide. Two different ids are never joined.
   not cover disabled users. If several report rows match one user, the conservative value is
   kept: any `false` MFA, any `true` admin.
 - **Report rows with no user** are kept as Entra records with no sign-in data (so ID003 reports
-  them as never signed in) and a warning is printed. Without `entra-mfa.json`, or when no user
-  has `signInActivity`, or when the last page still has an `@odata.nextLink`, a warning says
-  so. These warnings go to stderr for `identity` only and are not part of the run details.
-- **Unfinished page chain:** the pages of the users export (and of the report) are read in the
-  order above. If the last page in that order still has an `@odata.nextLink`, more pages exist
-  that were not saved. The run is then marked `incomplete` and the run details list
-  `entra users (paging incomplete)` and/or `entra mfa report (paging incomplete)` in
-  `incomplete_reasons` (see [Output formats](#output-formats)). The stderr warning stays. A
-  chain whose last page has no `@odata.nextLink` is complete.
+  them as never signed in) and a warning is printed. Such a row still counts as an Entra
+  identity, so it suppresses ID001 (orphaned app account) for that email. Without
+  `entra-mfa.json`, or when no user has `signInActivity`, or when a page chain is not complete
+  (see below), a warning says so. These warnings go to stderr for `identity` only and are not
+  part of the run details.
+- **Page chains:** each chain (the users export, the MFA registration report) must have
+  exactly one page without an `@odata.nextLink`, whatever the file order. If every page has an
+  `@odata.nextLink`, later pages were not saved. If more than one page has none, pages of two
+  chains or a duplicated last page are mixed. Either way the run is marked `incomplete`, the
+  run details list `entra users (paging incomplete: <why>)` and/or
+  `entra mfa report (paging incomplete: <why>)` in `incomplete_reasons`, and `identity` prints
+  a stderr warning. A missing middle page cannot be detected when the last page is present,
+  because the saved pages still have exactly one page without a next link.
+- **Page file names:** pages are read in name order only for output; the paging check does not
+  depend on it. Use zero-padded numbers in extra page names (`entra-users-01.json` to
+  `entra-users-10.json`) so the name order matches the page order. With plain numbers,
+  `entra-users-10.json` sorts before `entra-users-2.json`.
+- **Unknown privilege:** an Entra account whose `isPrivileged` is missing or null cannot be
+  evaluated by ID004 (ID004 needs `isPrivileged: true`). This happens for every user when no
+  MFA registration report is supplied, for a user missing from a supplied report, and for a
+  report row whose `isAdmin` is null (also when duplicate rows merge null with `false`). There
+  are no per-account findings for this. Instead the run details list the enabled accounts
+  (`accountEnabled` true or null) in `privilege_unknown` (count and identifiers, `mail` else
+  `userPrincipalName`), and the run is marked `incomplete`:
+  `entra mfa report missing (ID004 not evaluated)` when no report was supplied but Graph-shaped
+  users were, or `entra mfa report: N enabled user(s) missing (ID004 not evaluated)` when
+  enabled users are missing from a supplied report or have unknown privilege there. Disabled
+  accounts (`accountEnabled: false`) with unknown privilege are expected, because Microsoft's
+  report does not cover disabled users; they are only counted in
+  `privilege_unknown_disabled`. The simple `entra.json` array carries `isPrivileged` itself, so
+  it is affected only where that field is missing or null; its reason is
+  `entra isPrivileged missing or null: N enabled user(s) (ID004 not evaluated)`.
+- **File names that differ only in case:** a file in `--data DIR` whose name matches an export
+  file name (`entra.json`, `okta.json`, `crowd.json`, `bitbucket.json`, `entra-users-*.json`,
+  `entra-mfa*.json`) except for letter case is not read. linchpin prints a stderr warning
+  naming it, so it is not ignored silently.
+- **Long values in errors:** when a load error repeats a value from an export (a key, a
+  timestamp, a file name), the value is shown with `repr()` escaping and cut to 64 characters
+  with `...`.
 - **Guests:** a B2B guest `userPrincipalName` such as
   `henry_partner.example.com#EXT#@tenant.onmicrosoft.com` is kept as it is; the real address is
   in `mail`, which is what correlation uses.
@@ -309,14 +343,16 @@ by rule, then a findings table. Every format starts with a **Run details** block
   with `--data`.
 - `incomplete` and `missing_sources`: `incomplete` is `yes`/`true` when an expected export file
   (`entra.json`, `okta.json`, `crowd.json`, `bitbucket.json`) was missing from `--data DIR`.
-  `missing_sources` lists the missing providers. It is also `yes`/`true` when the last page of
-  a Graph Entra export still has an `@odata.nextLink` (see below). `--demo` is always complete.
+  `missing_sources` lists the missing providers. It is also `yes`/`true` when
+  `incomplete_reasons` is not empty. `--demo` is always complete.
 - `incomplete_reasons`: other reasons the run is incomplete, besides missing export files:
-  `entra users (paging incomplete)` when the last page of the Entra users export still has an
-  `@odata.nextLink`, and `entra mfa report (paging incomplete)` for the MFA registration
-  report. JSON lists them as an array, empty when there are none. CSV and Markdown join them
-  with `; `, or show `(none)`. The table shows them inside its `incomplete` line, like
-  `missing_sources`.
+  a page chain that is not complete (`entra users (paging incomplete: <why>)`,
+  `entra mfa report (paging incomplete: <why>)`, see above), and unknown privilege
+  (`entra mfa report missing (ID004 not evaluated)`,
+  `entra mfa report: N enabled user(s) missing (ID004 not evaluated)`,
+  `entra isPrivileged missing or null: N enabled user(s) (ID004 not evaluated)`). JSON lists
+  them as an array, empty when there are none. CSV and Markdown join them with `; `, or show
+  `(none)`. The table shows them inside its `incomplete` line, like `missing_sources`.
 - `sources`: each source that was read, with its provider, file name (not a path) and SHA-256.
   With `--data`, the hash is of the exact file bytes. With `--demo`, no files are read, so the
   hash is of the generated source's canonical JSON (sorted keys, compact separators), labeled
@@ -334,6 +370,15 @@ by rule, then a findings table. Every format starts with a **Run details** block
   `Privileged account: MFA status unknown`.
 - `never_signed_in`: the number of Entra, Okta and Crowd records that ID003 evaluates whose
   last sign-in is never signed in (see [Never signed in vs stale](#rules)).
+- `privilege_unknown`: the enabled Entra accounts (`accountEnabled` true or null) whose
+  `isPrivileged` is missing or null, so ID004 cannot evaluate them. JSON shows an object with
+  `count` (records) and `values` (the sorted distinct identifiers, `mail` else
+  `userPrincipalName`), capped and `ascii()`-escaped like `unknown_okta_statuses`: at most 20
+  values of at most 64 characters, then `(+K more)`. The table, CSV and Markdown run details
+  show `0`, or `N: ` followed by those values, through the same CSV and Markdown escaping.
+- `privilege_unknown_disabled`: the number of disabled Entra accounts (`accountEnabled: false`)
+  whose `isPrivileged` is missing or null. Info only; they are not listed and do not make the
+  run incomplete.
 
 Placement per format: table output prints a `Run details` block before the findings table;
 Markdown has a `## Run details` section before `## Summary`; CSV starts with `#` comment lines

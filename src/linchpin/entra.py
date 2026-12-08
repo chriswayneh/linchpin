@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from .errors import LoadError
+from .errors import LoadError, short_repr
 from .models import first_control_char, parse_ts
 
 # Top-level keys other than "value" must be OData / Graph annotations.
@@ -88,7 +88,7 @@ def parse_envelope(fname: str, doc: Any) -> Page:
         raise LoadError(f'{fname}: expected a Graph envelope object {{"value": [...]}}')
     for key in doc:
         if key != "value" and not key.startswith(_ANNOTATION_PREFIXES):
-            raise LoadError(f"{fname}: unexpected top-level key {key!r}")
+            raise LoadError(f"{fname}: unexpected top-level key {short_repr(key)}")
     if not isinstance(doc.get("value"), list):
         raise LoadError(f"{fname}: missing 'value' array")
     link = doc.get("@odata.nextLink")
@@ -161,7 +161,7 @@ def _timestamp(fname: str, label: str, i: int, value: Any, key: str) -> str | No
         return normalize_timestamp(value)
     except (ValueError, OverflowError) as exc:
         raise LoadError(
-            f"{fname}: {label} [{i}] field '{key}': invalid ISO-8601 timestamp {value!r}"
+            f"{fname}: {label} [{i}] field '{key}': invalid ISO-8601 timestamp {short_repr(value)}"
         ) from exc
 
 
@@ -307,32 +307,51 @@ def _record(
     }
 
 
-PAGING_USERS_REASON = "entra users (paging incomplete)"
-PAGING_REPORT_REASON = "entra mfa report (paging incomplete)"
-_PAGING_WARNING = (
-    "Entra {what} looks incomplete: the last page has @odata.nextLink, so there are more pages"
-)
+PAGING_USERS = "entra users"
+PAGING_REPORT = "entra mfa report"
 
 
-def _unfinished(pages: list[Page]) -> bool:
-    """True if the last page in read order still has an @odata.nextLink (more pages exist)."""
-    return bool(pages) and pages[-1].has_next
+def _terminal_pages(pages: list[Page]) -> int:
+    """Number of pages without an @odata.nextLink (the last page of a chain has none)."""
+    return sum(1 for p in pages if not p.has_next)
 
 
-def _paging_chains(
-    users_pages: list[Page], report_pages: list[Page]
-) -> tuple[tuple[str, list[Page]], ...]:
-    return (("users export", users_pages), ("MFA registration report", report_pages))
+def _paging_problem(pages: list[Page]) -> str | None:
+    """Why a chain of pages is not exactly one complete chain, or None if it is.
+
+    A complete chain has exactly one page without @odata.nextLink, whatever the file order.
+    Every page having one means later pages were not saved; more than one page without one
+    means pages of two chains, or a duplicated last page, are mixed.
+    """
+    if not pages:
+        return None
+    terminal = _terminal_pages(pages)
+    if terminal == 1:
+        return None
+    if terminal == 0:
+        return "every page has @odata.nextLink"
+    return f"{terminal} pages have no @odata.nextLink"
 
 
 def paging_incomplete_reasons(users_pages: list[Page], report_pages: list[Page]) -> tuple[str, ...]:
-    """Run-details ``incomplete_reasons`` entries for unfinished page chains, users first."""
+    """Run-details ``incomplete_reasons`` entries for bad page chains, users first."""
     reasons = []
-    if _unfinished(users_pages):
-        reasons.append(PAGING_USERS_REASON)
-    if _unfinished(report_pages):
-        reasons.append(PAGING_REPORT_REASON)
+    for what, pages in ((PAGING_USERS, users_pages), (PAGING_REPORT, report_pages)):
+        if problem := _paging_problem(pages):
+            reasons.append(f"{what} (paging incomplete: {problem})")
     return tuple(reasons)
+
+
+def paging_warnings(users_pages: list[Page], report_pages: list[Page]) -> list[str]:
+    """stderr warnings for bad page chains."""
+    out = []
+    for what, pages in (
+        ("users export", users_pages),
+        ("MFA registration report", report_pages),
+    ):
+        if problem := _paging_problem(pages):
+            out.append(f"Entra {what} looks incomplete: {problem}")
+    return out
 
 
 def join(
@@ -352,11 +371,14 @@ def join(
     """
     by_id: dict[str, list[int]] = {}
     by_upn: dict[str, list[int]] = {}
+    by_upn_no_id: dict[str, list[int]] = {}
     for n, r in enumerate(registration):
         if r.id:
             by_id.setdefault(r.id.lower(), []).append(n)
         if r.upn:
             by_upn.setdefault(r.upn.lower(), []).append(n)
+            if not r.id:
+                by_upn_no_id.setdefault(r.upn.lower(), []).append(n)
     used: set[int] = set()
     records: list[dict[str, Any]] = []
     missing_from_report = 0
@@ -365,7 +387,9 @@ def join(
         if not picked:
             # The id is the stable key: a UPN match only counts when the user or the row has
             # no id. Two different ids are two different users, whatever their UPNs say.
-            picked = [n for n in by_upn.get(u.upn.lower(), []) if not (u.id and registration[n].id)]
+            # Both lookups are dictionary lookups, so the join is linear in the number of rows.
+            index = by_upn_no_id if u.id else by_upn
+            picked = index.get(u.upn.lower(), [])
         rows = [registration[n] for n in picked]
         used.update(picked)
         if not rows:
@@ -407,9 +431,57 @@ def join(
             f"{len(unmatched)} MFA registration row(s) match no Entra user: kept as Entra "
             "records with no sign-in data, so ID003 reports them as never signed in"
         )
-    notes += [
-        _PAGING_WARNING.format(what=what)
-        for what, pages in _paging_chains(users_pages, report_pages)
-        if _unfinished(pages)
-    ]
+    notes += paging_warnings(users_pages, report_pages)
     return records, tuple(notes)
+
+
+# Privilege unknown (Red Team M1): accounts whose isPrivileged is missing or null, so ID004
+# cannot evaluate them.
+REPORT_MISSING_REASON = "entra mfa report missing (ID004 not evaluated)"
+
+
+def report_gap_reason(n: int) -> str:
+    return f"entra mfa report: {n} enabled user(s) missing (ID004 not evaluated)"
+
+
+def simple_gap_reason(n: int) -> str:
+    return f"entra isPrivileged missing or null: {n} enabled user(s) (ID004 not evaluated)"
+
+
+def privilege_identifier(record: dict[str, Any]) -> str:
+    """Stable identifier of an Entra record: mail, else userPrincipalName (the match key)."""
+    for key in ("mail", "userPrincipalName"):
+        value = record.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return "(no identifier)"
+
+
+def privilege_unknown(
+    records: list[Any], *, graph: bool, report_supplied: bool
+) -> tuple[int, tuple[str, ...], int, tuple[str, ...]]:
+    """(enabled count, enabled identifiers, disabled count, incomplete reasons).
+
+    An account is privilege-unknown when its ``isPrivileged`` is missing or null. Enabled means
+    ``accountEnabled`` true or null; disabled accounts (``accountEnabled`` false) are counted
+    separately, because Microsoft's registration report does not cover disabled users.
+    ``graph`` is true when the Graph envelope format was used; ``report_supplied`` when an MFA
+    registration report file was read.
+    """
+    enabled: list[str] = []
+    disabled = 0
+    for r in records:
+        if not isinstance(r, dict) or r.get("isPrivileged") is not None:
+            continue
+        if r.get("accountEnabled") is False:
+            disabled += 1
+        else:
+            enabled.append(privilege_identifier(r))
+    reasons: list[str] = []
+    if graph and not report_supplied:
+        reasons.append(REPORT_MISSING_REASON)
+    elif enabled and graph:
+        reasons.append(report_gap_reason(len(enabled)))
+    elif enabled:
+        reasons.append(simple_gap_reason(len(enabled)))
+    return len(enabled), tuple(sorted(set(enabled))), disabled, tuple(reasons)

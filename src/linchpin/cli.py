@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import __version__
 from .demo import DEMO_NOW, generate
+from .errors import short_repr
 from .loader import FILES, LoadError, load_dir_with_sources
 from .models import parse_ts
 from .output import RENDERERS
@@ -84,6 +85,9 @@ def main(argv: Sequence[str] | None = None) -> int:
                 missing: tuple[str, ...] = ()
                 notes: tuple[str, ...] = ()
                 reasons: tuple[str, ...] = ()
+                privilege: tuple[int, tuple[str, ...]] = (0, ())
+                privilege_disabled = 0
+                case_mismatched: tuple[str, ...] = ()
             except OverflowError:
                 # Demo data is dated up to ~200 days before --now; any offset that falls
                 # outside datetime's range is reported as a bad --now (exit 2).
@@ -95,6 +99,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             missing = loaded.missing
             notes = loaded.notes
             reasons = loaded.incomplete_reasons
+            privilege = loaded.privilege_unknown
+            privilege_disabled = loaded.privilege_unknown_disabled
+            case_mismatched = loaded.case_mismatched
     except LoadError as exc:
         print(f"linchpin: error: {exc}", file=sys.stderr)
         return 2
@@ -116,7 +123,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         mfa_unknown=mfa_unknown_count(data),
         never_signed_in=never_signed_in_count(data),
         incomplete_reasons=reasons,
+        privilege_unknown=privilege,
+        privilege_unknown_disabled=privilege_disabled,
     )
+    if case_mismatched:
+        print(
+            "linchpin: warning: file name(s) in the data directory differ only in case from an "
+            "export file name and are not read: "
+            + ", ".join(short_repr(n) for n in case_mismatched),
+            file=sys.stderr,
+        )
     if run.missing_sources:
         print(
             "linchpin: warning: incomplete run: missing export file(s): "

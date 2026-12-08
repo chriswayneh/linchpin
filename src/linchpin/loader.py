@@ -13,6 +13,7 @@ from typing import Any
 
 from . import entra
 from .errors import LoadError as LoadError
+from .errors import short_repr
 from .models import first_control_char, parse_ts
 
 FILES = {
@@ -86,6 +87,13 @@ class LoadedSources:
     incomplete_reasons: tuple[str, ...] = ()
     # Warnings about gaps in a Graph Entra export (printed by ``identity``); see entra.join.
     notes: tuple[str, ...] = ()
+    # Enabled Entra accounts whose isPrivileged is missing or null: (count, distinct sorted
+    # identifiers). See entra.privilege_unknown.
+    privilege_unknown: tuple[int, tuple[str, ...]] = (0, ())
+    # Disabled Entra accounts whose isPrivileged is missing or null.
+    privilege_unknown_disabled: int = 0
+    # File names in the data directory that differ from an export file name only in case.
+    case_mismatched: tuple[str, ...] = ()
 
 
 def load_dir(directory: str | Path) -> dict[str, Any]:
@@ -101,9 +109,12 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     missing: list[str] = []
     notes: tuple[str, ...] = ()
     incomplete_reasons: tuple[str, ...] = ()
+    entra_graph = entra_report = False
     for key, fname in FILES.items():
         if key == "entra":
-            records, notes, entra_read, incomplete_reasons = _load_entra(base)
+            records, notes, entra_read, incomplete_reasons, entra_graph, entra_report = _load_entra(
+                base
+            )
             if entra_read is None:
                 data[key] = []
                 missing.append(key)
@@ -139,7 +150,18 @@ def load_dir_with_sources(directory: str | Path) -> tuple[dict[str, Any], Loaded
     ]
     for fname, section, entries in sections:
         _validate_entries(fname, section, entries)
-    return data, LoadedSources(tuple(read), tuple(missing), incomplete_reasons, notes)
+    count, values, disabled, priv_reasons = entra.privilege_unknown(
+        data["entra"], graph=entra_graph, report_supplied=entra_report
+    )
+    return data, LoadedSources(
+        tuple(read),
+        tuple(missing),
+        incomplete_reasons + priv_reasons,
+        notes,
+        (count, values),
+        disabled,
+        case_mismatched_export_names(base),
+    )
 
 
 def _decode_json(path: Path, raw: bytes) -> Any:
@@ -182,7 +204,7 @@ def _entra_file_names(base: Path) -> tuple[list[str], list[str]]:
             continue
         if not _EXTRA_NAME.match(name):
             raise LoadError(
-                f"{base}: unsupported file name {name!r}: use entra-users-<name>.json or "
+                f"{base}: unsupported file name {short_repr(name)}: use entra-users-<name>.json or "
                 "entra-mfa-<name>.json with letters, digits, '.', '_' and '-' only"
             )
         _export_present(base / name)  # a dangling symlink or loop is a load error
@@ -192,6 +214,37 @@ def _entra_file_names(base: Path) -> tuple[list[str], list[str]]:
     return first_users + users, first_mfa + mfa
 
 
+# Export file names, matched exactly (case-sensitive) by the loader.
+_EXPORT_NAME_PATTERNS = (
+    re.compile(r"^(entra|okta|crowd|bitbucket)\.json$"),
+    re.compile(r"^entra-(users|mfa)\.json$"),
+    re.compile(r"^entra-(users|mfa)-[A-Za-z0-9._-]{1,64}\.json$"),
+)
+_EXPORT_NAME_PATTERNS_ANY_CASE = tuple(
+    re.compile(p.pattern, re.IGNORECASE) for p in _EXPORT_NAME_PATTERNS
+)
+
+
+def case_mismatched_export_names(base: Path) -> tuple[str, ...]:
+    """Names in ``base`` that look like an export file name but differ from it only in case.
+
+    Such a file is not read (the loader matches names exactly), so without a warning it would
+    be ignored silently. Sorted; empty if the directory cannot be listed (the load reports it).
+    """
+    try:
+        listing = os.listdir(base)
+    except OSError:
+        return ()
+    return tuple(
+        sorted(
+            name
+            for name in listing
+            if any(p.fullmatch(name) for p in _EXPORT_NAME_PATTERNS_ANY_CASE)
+            and not any(p.fullmatch(name) for p in _EXPORT_NAME_PATTERNS)
+        )
+    )
+
+
 def _load_entra(
     base: Path,
 ) -> tuple[
@@ -199,6 +252,8 @@ def _load_entra(
     tuple[str, ...],
     list[tuple[str, str, str]] | None,
     tuple[str, ...],
+    bool,
+    bool,
 ]:
     """Read every Entra file.
 
@@ -211,7 +266,7 @@ def _load_entra(
     """
     user_files, mfa_files = _entra_file_names(base)
     if not user_files and not mfa_files:
-        return [], (), None, ()
+        return [], (), None, (), False, False
     if len(user_files) + len(mfa_files) > MAX_ENTRA_FILES:
         raise LoadError(
             f"{base}: too many Entra export files (more than {MAX_ENTRA_FILES}): "
@@ -239,7 +294,7 @@ def _load_entra(
                 + ": use Graph envelopes for all Entra files, or only the simple entra.json"
             )
         entra.check_simple_array("entra.json", docs["entra.json"])
-        return docs["entra.json"], (), read, ()
+        return docs["entra.json"], (), read, (), False, False
     users_pages = [entra.parse_envelope(f, docs[f]) for f in user_files]
     report_pages = [entra.parse_envelope(f, docs[f]) for f in mfa_files]
     users: list[entra.GraphUser] = []
@@ -255,7 +310,14 @@ def _load_entra(
         users_pages=users_pages,
         report_pages=report_pages,
     )
-    return records, notes, read, entra.paging_incomplete_reasons(users_pages, report_pages)
+    return (
+        records,
+        notes,
+        read,
+        entra.paging_incomplete_reasons(users_pages, report_pages),
+        bool(user_files or mfa_files),
+        bool(mfa_files),
+    )
 
 
 def _export_present(path: Path) -> bool:
@@ -346,5 +408,6 @@ def _validate_entries(fname: str, section: str, entries: list[Any]) -> None:
                 parse_ts(value)
             except (ValueError, OverflowError) as exc:
                 raise LoadError(
-                    f"{fname}: {label} [{i}] field '{field}': invalid ISO-8601 timestamp {value!r}"
+                    f"{fname}: {label} [{i}] field '{field}': invalid ISO-8601 timestamp "
+                    f"{short_repr(value)}"
                 ) from exc

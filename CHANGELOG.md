@@ -20,6 +20,27 @@ All notable changes to this project are documented here. Format follows
   `-` or `@`, it is prefixed with `'` (formula guard).
 
 ### Added
+- Unknown privilege is visible: the additive run-details fields `privilege_unknown`
+  (`count` and `values`, capped at 20 values of 64 characters, `ascii()`-escaped, like
+  `unknown_okta_statuses`) and `privilege_unknown_disabled` (a count). `privilege_unknown`
+  lists the enabled Entra accounts (`accountEnabled` true or null) whose `isPrivileged` is
+  missing or null: all of them when no MFA registration report is supplied, users missing from
+  a supplied report, and rows with `isAdmin` null. No per-account findings are added. The run
+  is incomplete, with `entra mfa report missing (ID004 not evaluated)` or
+  `entra mfa report: N enabled user(s) missing (ID004 not evaluated)` in `incomplete_reasons`.
+  Disabled accounts with unknown privilege are only counted. The simple `entra.json` array is
+  affected only where its own `isPrivileged` is missing or null (reason
+  `entra isPrivileged missing or null: N enabled user(s) (ID004 not evaluated)`).
+- Page chains are checked regardless of file order: each chain needs exactly one page without
+  an `@odata.nextLink`. The paging reasons now say why:
+  `entra users (paging incomplete: every page has @odata.nextLink)` or
+  `entra users (paging incomplete: N pages have no @odata.nextLink)` (same for the report).
+  This replaces the last-page-in-read-order rule.
+- Load errors that repeat a value from an export cut it to 64 characters with `...`, keeping
+  `repr()` escaping.
+- A stderr warning names files in `--data DIR` whose names differ from an export file name
+  only in letter case, because they are not read.
+- Output schema stays 2; the new run-details fields are additive.
 - Unfinished Entra page chains mark the run incomplete: if the last page of the Graph users
   export or of the MFA registration report (in read order) still has an `@odata.nextLink`,
   `incomplete` is `true` and the new additive run-details list `incomplete_reasons` contains

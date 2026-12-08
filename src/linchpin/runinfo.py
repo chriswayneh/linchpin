@@ -9,6 +9,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import __version__
+from .errors import UNKNOWN_OKTA_MAX_CHARS as UNKNOWN_OKTA_MAX_CHARS
+from .errors import UNKNOWN_OKTA_MAX_VALUES as UNKNOWN_OKTA_MAX_VALUES
+from .errors import truncate_display as truncate_display
 from .loader import FILES
 
 # Output schema version. 1 = the bare findings list/table of 0.1.x and 0.2.x (implicit, never
@@ -42,6 +45,11 @@ class RunInfo:
     # Other reasons the run is incomplete, e.g. "entra users (paging incomplete)" when the last
     # page of a Graph Entra export still has an @odata.nextLink.
     incomplete_reasons: tuple[str, ...] = ()
+    # Enabled Entra accounts whose isPrivileged is missing or null: the number of records, and
+    # the sorted distinct identifiers (mail, else UPN).
+    privilege_unknown: tuple[int, tuple[str, ...]] = (0, ())
+    # Disabled Entra accounts whose isPrivileged is missing or null (info only).
+    privilege_unknown_disabled: int = 0
 
     def unknown_okta_statuses_text(self) -> str:
         """``0`` or ``N: 'raw1', 'raw2'`` with each raw value shown safely via ascii().
@@ -54,6 +62,13 @@ class RunInfo:
             return "0"
         return f"{n}: " + ", ".join(capped_unknown_okta_displays(self.unknown_okta_statuses))
 
+    def privilege_unknown_text(self) -> str:
+        """``0`` or ``N: 'id1', 'id2'``, capped like ``unknown_okta_statuses``."""
+        n, values = self.privilege_unknown
+        if n == 0:
+            return "0"
+        return f"{n}: " + ", ".join(capped_unknown_okta_displays(values))
+
     @property
     def incomplete(self) -> bool:
         return bool(self.missing_sources) or bool(self.incomplete_reasons)
@@ -65,34 +80,6 @@ class RunInfo:
         """UTC ISO 8601 with a ``Z`` suffix, whole seconds."""
         utc = self.run_time.astimezone(timezone.utc)
         return utc.isoformat(timespec="seconds").replace("+00:00", "Z")
-
-
-UNKNOWN_OKTA_MAX_VALUES = 20
-UNKNOWN_OKTA_MAX_CHARS = 64
-_ELLIPSIS = "..."
-
-
-def truncate_display(shown: str, limit: int = UNKNOWN_OKTA_MAX_CHARS) -> str:
-    r"""Cut ``shown`` to at most ``limit`` characters, ending with ``...`` when cut.
-
-    Never cuts inside a backslash escape produced by ascii() (``\\``, ``\xHH``, ``\uHHHH``,
-    ``\UHHHHHHHH``), so the result stays unambiguous.
-    """
-    if len(shown) <= limit:
-        return shown
-    cut = limit - len(_ELLIPSIS)
-    # Walk the escape structure from the start; if an escape straddles the cut, drop it whole.
-    i = 0
-    while i < cut:
-        if shown[i] != "\\":
-            i += 1
-            continue
-        nxt = shown[i + 1 : i + 2]
-        size = {"x": 4, "u": 6, "U": 10}.get(nxt, 2)
-        if i + size > cut:
-            break
-        i += size
-    return shown[:i] + _ELLIPSIS
 
 
 def capped_unknown_okta_displays(values: tuple[str, ...]) -> list[str]:
